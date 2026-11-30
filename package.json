@@ -1,0 +1,10 @@
+{
+  "name": "cyber-clash",
+  "version": "1.0.0",
+  "type": "module",
+  "description": "High-octane two-player arcade cyberpunk fighting game",
+  "scripts": {
+    "start": "node serve.ts",
+    "build": "node --experimental-strip-types main.ts"
+  }
+}

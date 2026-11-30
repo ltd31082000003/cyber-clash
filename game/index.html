@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>CyberClash — 2-Player Arcade Fighting Game</title>
+  <style>
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+    body {
+      background: #090a0f;
+      color: #e2e8f0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      min-height: 100vh;
+      overflow: hidden;
+      user-select: none;
+    }
+    #game-container {
+      position: relative;
+      width: 1280px;
+      height: 720px;
+      background: #050608;
+      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.8), 0 0 40px rgba(14, 165, 233, 0.2);
+      border: 2px solid #1e293b;
+      border-radius: 8px;
+      overflow: hidden;
+    }
+    canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+    }
+    #hud-overlay {
+      position: absolute;
+      top: 10px;
+      left: 10px;
+      right: 10px;
+      pointer-events: none;
+    }
+    .controls-hint {
+      position: absolute;
+      bottom: 12px;
+      left: 0;
+      right: 0;
+      text-align: center;
+      font-size: 11px;
+      color: #64748b;
+      letter-spacing: 0.5px;
+      pointer-events: none;
+      text-shadow: 0 1px 2px #000;
+    }
+    .key-badge {
+      display: inline-block;
+      padding: 1px 5px;
+      background: #1e293b;
+      border: 1px solid #334155;
+      border-radius: 3px;
+      color: #94a3b8;
+      font-weight: 600;
+      font-family: monospace;
+    }
+  </style>
+</head>
+<body>
+  <div id="game-container">
+    <canvas id="gameCanvas" width="1280" height="720"></canvas>
+    <div class="controls-hint">
+      <strong>P1 (Kai):</strong> <span class="key-badge">A</span>/<span class="key-badge">D</span> Move | <span class="key-badge">W</span> Jump | <span class="key-badge">S</span> Block | <span class="key-badge">F</span> Light | <span class="key-badge">G</span> Heavy | <span class="key-badge">H</span> Super
+      &nbsp;&nbsp;•&nbsp;&nbsp;
+      <strong>P2 (Volt):</strong> <span class="key-badge">←</span>/<span class="key-badge">→</span> Move | <span class="key-badge">↑</span> Jump | <span class="key-badge">↓</span> Block | <span class="key-badge">J</span> Light | <span class="key-badge">K</span> Heavy | <span class="key-badge">L</span> Super
+    </div>
+  </div>
+
+  <script type="module" src="./src/main.js"></script>
+</body>
+</html>
