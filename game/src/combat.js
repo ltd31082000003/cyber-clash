@@ -1,10 +1,13 @@
 /**
- * Combat resolution engine for CyberClash: AABB overlap, hitstop freeze frames,
- * combo proration, counter-hit detection, high/low guard checks, pushbox
- * separation, and audio/particle effect dispatching.
+ * Combat resolution engine for CyberClash:
+ * - AABB melee & projectile hitbox collisions
+ * - Timed Parry (just-guard within parry window: 0 chip, +20 EX meter, punish stun)
+ * - Hitstop freeze frames, combo proration, counter-hit bonus, and pushboxes
  */
 
+import { ARENA, PHYSICS } from './config.js';
 import { HIT_TYPES, MOVE_TYPES } from './moves.js';
+import { Projectile } from './projectile.js';
 
 export const HITSTOP_FRAMES = Object.freeze({
   [MOVE_TYPES.LIGHT]: 4,
@@ -15,42 +18,43 @@ export const HITSTOP_FRAMES = Object.freeze({
 
 export const COMBO_SCALING = Object.freeze([
   1.0,
-  0.85,
-  0.72,
-  0.6,
-  0.5,
-  0.4,
-  0.32,
+  0.88,
+  0.76,
+  0.65,
+  0.55,
+  0.46,
+  0.38,
+  0.3,
   0.25,
-  0.2,
 ]);
 
 export class CombatEngine {
   /**
    * @param {object} [options]
-   * @param {object} [options.audio] Audio manager instance
-   * @param {object} [options.particles] Particle system instance
-   * @param {number} [options.arenaLeft=40]
-   * @param {number} [options.arenaRight=1240]
    */
   constructor(options = {}) {
-    this.audio = options.audio ?? null;
-    this.particles = options.particles ?? null;
-    this.arenaLeft = options.arenaLeft ?? 40;
-    this.arenaRight = options.arenaRight ?? 1240;
-    this.onHit = options.onHit ?? null;
-    this.onBlock = options.onBlock ?? null;
-    this.onKO = options.onKO ?? null;
+    const opts = options && typeof options === 'object' && !Array.isArray(options.particles)
+      ? options
+      : {};
+    this.audio = opts.audio ?? null;
+    this.particles = opts.particles ?? (options?.spawnHitSparks ? options : null);
+    this.arenaLeft = opts.arenaLeft ?? ARENA.LEFT;
+    this.arenaRight = opts.arenaRight ?? ARENA.RIGHT;
+    this.onHit = opts.onHit ?? null;
+    this.onBlock = opts.onBlock ?? null;
+    this.onParry = opts.onParry ?? null;
+    this.onKO = opts.onKO ?? null;
 
     this.hitstop = 0;
     this.screenShake = 0;
+    this.projectiles = [];
     this.events = [];
   }
 
-  /**
-   * Standard Axis-Aligned Bounding Box overlap check.
-   * Supports both { x, y, w, h } and { x, y, width, height }.
-   */
+  clearProjectiles() {
+    this.projectiles.length = 0;
+  }
+
   static checkAABB(a, b) {
     if (!a || !b) return false;
     const aw = a.w ?? a.width ?? 0;
@@ -81,10 +85,6 @@ export class CombatEngine {
     return moveType === MOVE_TYPES.SUPER ? Math.max(0.45, scale) : scale;
   }
 
-  /**
-   * Determines whether the defender blocks an incoming attack based on state,
-   * directional input, and high/low/overhead attack properties.
-   */
   isGuarding(defender, attacker, move) {
     if (!defender || !move) return false;
     const unguardableStates = ['attack', 'hitstun', 'knockdown', 'ko', 'victory'];
@@ -108,9 +108,14 @@ export class CombatEngine {
     return true;
   }
 
-  /**
-   * Resolves an active attack hitbox from attacker against defender's hurtbox.
-   */
+  isTimedParry(defender) {
+    return Boolean(
+      defender &&
+      defender.blockHeldFrames > 0 &&
+      defender.blockHeldFrames <= PHYSICS.PARRY_WINDOW_FRAMES,
+    );
+  }
+
   resolveAttack(attacker, defender) {
     if (!attacker || !defender) return null;
     if (attacker.state !== 'attack' || attacker.moveHasHit) return null;
@@ -133,9 +138,44 @@ export class CombatEngine {
     const hitstopFrames = this.getHitstopFrames(move);
 
     if (this.isGuarding(defender, attacker, move)) {
+      if (this.isTimedParry(defender)) {
+        return this.#applyParry(attacker, defender, move, contactX, contactY);
+      }
       return this.#applyBlock(attacker, defender, move, hitstopFrames, contactX, contactY);
     }
     return this.#applyHit(attacker, defender, move, hitstopFrames, contactX, contactY);
+  }
+
+  #applyParry(attacker, defender, move, x, y) {
+    defender.parryFlashFrames = 16;
+    defender.blockstunFrames = 3;
+    defender.setState('block');
+    defender.addSuperMeter(20);
+
+    attacker.vx = -4.5 * attacker.facing;
+    attacker.hitstunFrames = 20;
+    attacker.setState('hitstun');
+
+    this.hitstop = Math.max(this.hitstop, PHYSICS.HITSTOP_PARRY);
+    this.screenShake = Math.max(this.screenShake, 7);
+
+    this.#dispatchParticle('shield', x, y, { parry: true, color: '#fde047', facing: defender.facing, move });
+    this.particles?.spawnText?.(defender.x, defender.y - 148, 'PARRY!', '#fde047', 26);
+    this.#dispatchAudio('parry', { pitch: 1.1, move, attacker, defender });
+
+    const event = {
+      type: 'parry',
+      attackerId: attacker.id,
+      defenderId: defender.id,
+      moveId: move.id,
+      damage: 0,
+      hitstop: PHYSICS.HITSTOP_PARRY,
+      x,
+      y,
+    };
+    this.events.push(event);
+    this.onParry?.(event);
+    return event;
   }
 
   #applyBlock(attacker, defender, move, hitstopFrames, x, y) {
@@ -225,7 +265,7 @@ export class CombatEngine {
     const shakeStrength = ko ? 14 : move.type === MOVE_TYPES.SUPER ? 12 : move.type === MOVE_TYPES.HEAVY ? 6 : 3;
     this.screenShake = Math.max(this.screenShake, shakeStrength);
 
-    this.#emitHitEffects(attacker, defender, move, x, y, isCounter, ko);
+    this.#emitHitEffects(attacker, defender, move, x, y, isCounter, ko, damage);
 
     const event = {
       type: ko ? 'ko' : 'hit',
@@ -248,7 +288,7 @@ export class CombatEngine {
     return event;
   }
 
-  #emitHitEffects(attacker, defender, move, x, y, isCounter, ko) {
+  #emitHitEffects(attacker, defender, move, x, y, isCounter, ko, damage) {
     const isVolt = attacker.id === 'volt';
     const sparkCount = move.type === MOVE_TYPES.SUPER ? 28 : move.type === MOVE_TYPES.HEAVY ? 16 : 9;
     const sparkColor = isVolt ? '#38bdf8' : '#ff3b5c';
@@ -260,6 +300,14 @@ export class CombatEngine {
       facing: attacker.facing,
       move,
     });
+
+    if (move.type === MOVE_TYPES.HEAVY || move.type === MOVE_TYPES.SUPER || ko) {
+      this.particles?.spawnImpactRing?.(x, y, isCounter ? '#fde047' : sparkColor, move.type === MOVE_TYPES.SUPER ? 98 : 65);
+    }
+
+    if (move.type === MOVE_TYPES.SUPER) {
+      this.particles?.triggerSuperFlash?.(sparkColor, 0.45);
+    }
 
     if (isVolt) {
       this.#dispatchParticle('lightning', x, y, {
@@ -278,6 +326,12 @@ export class CombatEngine {
       });
     }
 
+    if (isCounter) {
+      this.particles?.spawnText?.(x, y - 44, 'COUNTER!', '#fde047', 24);
+    } else if (damage >= 90) {
+      this.particles?.spawnText?.(x, y - 34, `-${damage} HP`, '#fde047', 20);
+    }
+
     const audioKind = ko ? 'ko' : move.type === MOVE_TYPES.SUPER ? 'super' : isCounter ? 'counter' : 'hit';
     this.#dispatchAudio(audioKind, {
       pitch: move.pitch,
@@ -288,9 +342,94 @@ export class CombatEngine {
     });
   }
 
-  /**
-   * Separates overlapping fighter body pushboxes cleanly while respecting arena walls.
-   */
+  #spawnMoveProjectiles(fighter) {
+    if (
+      fighter.state === 'attack' &&
+      fighter.currentMove?.projectile &&
+      !fighter.projectileFired &&
+      fighter.moveFrame >= fighter.currentMove.startup
+    ) {
+      fighter.projectileFired = true;
+      const spec = fighter.currentMove.projectile;
+      this.projectiles.push(
+        new Projectile({
+          ...spec,
+          ownerId: fighter.id,
+          facing: fighter.facing,
+          x: fighter.x + fighter.facing * 64,
+          y: fighter.y - 118,
+        }),
+      );
+      this.#dispatchAudio('fireball', { fighter });
+    }
+  }
+
+  #resolveProjectiles(f1, f2, arenaLeft, arenaRight) {
+    for (const p of this.projectiles) {
+      p.update(1, arenaLeft, arenaRight);
+    }
+
+    // Opposing projectile clash
+    for (let i = 0; i < this.projectiles.length; i++) {
+      const a = this.projectiles[i];
+      if (!a.active) continue;
+      for (let j = i + 1; j < this.projectiles.length; j++) {
+        const b = this.projectiles[j];
+        if (!b.active || a.ownerId === b.ownerId) continue;
+        if (CombatEngine.checkAABB(a.getHitbox(), b.getHitbox())) {
+          a.active = false;
+          b.active = false;
+          const cx = (a.x + b.x) * 0.5;
+          const cy = (a.y + b.y) * 0.5;
+          this.particles?.spawnImpactRing?.(cx, cy, '#fde047', 78);
+          this.particles?.spawnHitSparks?.(cx, cy, '#fde047', 24);
+          this.particles?.spawnText?.(cx, cy - 30, 'CLASH!', '#fde047', 28);
+          this.hitstop = Math.max(this.hitstop, 6);
+          this.screenShake = Math.max(this.screenShake, 6);
+          this.#dispatchAudio('clash', {});
+        }
+      }
+    }
+
+    // Projectile vs Fighter
+    for (const p of this.projectiles) {
+      if (!p.active) continue;
+      const attacker = p.ownerId === f1.id ? f1 : f2;
+      const defender = p.ownerId === f1.id ? f2 : f1;
+      if (defender.state === 'ko' || defender.invincibleFrames > 0) continue;
+
+      const hurt = defender.getHurtbox();
+      const hit = p.getHitbox();
+      if (!hurt || !hit || !CombatEngine.checkAABB(hit, hurt)) continue;
+
+      p.active = false;
+      const fakeMove = {
+        id: `${p.ownerId}_projectile`,
+        type: MOVE_TYPES.SPECIAL,
+        hitType: HIT_TYPES.MID,
+        damage: p.damage,
+        chipDamage: p.chipDamage,
+        hitstun: p.hitstun,
+        blockstun: p.blockstun,
+        superGain: p.superGain,
+        knockback: { x: 7.5, y: 0 },
+        knockdown: false,
+        pitch: 1.05,
+      };
+      if (this.isGuarding(defender, attacker, fakeMove)) {
+        if (this.isTimedParry(defender)) {
+          this.#applyParry(attacker, defender, fakeMove, p.x, p.y);
+        } else {
+          this.#applyBlock(attacker, defender, fakeMove, 6, p.x, p.y);
+        }
+      } else {
+        this.#applyHit(attacker, defender, fakeMove, 8, p.x, p.y);
+      }
+    }
+
+    this.projectiles = this.projectiles.filter((p) => p.active);
+  }
+
   resolvePushboxes(f1, f2, arenaLeft = this.arenaLeft, arenaRight = this.arenaRight) {
     if (!f1 || !f2 || f1.state === 'ko' || f2.state === 'ko') return;
 
@@ -316,7 +455,6 @@ export class CombatEngine {
     f1.clampToArena(arenaLeft + f1Half, arenaRight - f1Half);
     f2.clampToArena(arenaLeft + f2Half, arenaRight - f2Half);
 
-    // If one fighter hit a wall, transfer remaining separation to the other fighter.
     const postDist = Math.abs(f2.x - f1.x);
     if (postDist < minSep) {
       const remainder = minSep - postDist;
@@ -331,14 +469,10 @@ export class CombatEngine {
     }
   }
 
-  /**
-   * Advances combat by one tick: processes hitstop freeze frames, pushbox separation,
-   * mutual attack resolution, and combo reset tracking.
-   */
   update(arg1, arg2, arg3, arg4) {
-    const f1 = (typeof arg1 === 'number') ? arg2 : arg1;
-    const f2 = (typeof arg1 === 'number') ? arg3 : arg2;
-    const arenaLeft = (typeof arg1 === 'number') ? (arg4 ?? this.arenaLeft) : (arg3 ?? this.arenaLeft);
+    const f1 = typeof arg1 === 'number' ? arg2 : arg1;
+    const f2 = typeof arg1 === 'number' ? arg3 : arg2;
+    const arenaLeft = typeof arg1 === 'number' ? (arg4 ?? this.arenaLeft) : (arg3 ?? this.arenaLeft);
     const arenaRight = this.arenaRight;
     this.events.length = 0;
 
@@ -358,8 +492,30 @@ export class CombatEngine {
 
     this.resolvePushboxes(f1, f2, arenaLeft, arenaRight);
 
-    this.resolveAttack(f1, f2);
-    this.resolveAttack(f2, f1);
+    this.#spawnMoveProjectiles(f1);
+    this.#spawnMoveProjectiles(f2);
+    this.#resolveProjectiles(f1, f2, arenaLeft, arenaRight);
+
+    // Check melee mutual clash when active hitboxes cross without connecting yet
+    const h1 = f1.state === 'attack' && !f1.moveHasHit ? f1.getActiveHitbox() : null;
+    const h2 = f2.state === 'attack' && !f2.moveHasHit ? f2.getActiveHitbox() : null;
+    if (h1 && h2 && CombatEngine.checkAABB(h1, h2)) {
+      f1.moveHasHit = true;
+      f2.moveHasHit = true;
+      f1.vx = -6 * f1.facing;
+      f2.vx = -6 * f2.facing;
+      const cx = this.#midpointOverlapX(h1, h2);
+      const cy = this.#midpointOverlapY(h1, h2);
+      this.particles?.spawnImpactRing?.(cx, cy, '#fde047', 88);
+      this.particles?.spawnHitSparks?.(cx, cy, '#fde047', 26);
+      this.particles?.spawnText?.(cx, cy - 36, 'CLASH!', '#fde047', 28);
+      this.hitstop = Math.max(this.hitstop, 8);
+      this.screenShake = Math.max(this.screenShake, 8);
+      this.#dispatchAudio('clash', {});
+    } else {
+      this.resolveAttack(f1, f2);
+      this.resolveAttack(f2, f1);
+    }
 
     this.#syncComboState(f1, f2);
     this.#syncComboState(f2, f1);
@@ -370,6 +526,12 @@ export class CombatEngine {
       screenShake: this.screenShake,
       events: this.events,
     };
+  }
+
+  renderProjectiles(ctx) {
+    for (const p of this.projectiles) {
+      p.render(ctx);
+    }
   }
 
   #syncComboState(attacker, defender) {
@@ -423,6 +585,9 @@ export class CombatEngine {
     const methodMap = {
       hit: ['playHit', 'hit'],
       block: ['playBlock', 'block', 'playGuard'],
+      parry: ['playParry', 'playBlock'],
+      fireball: ['playFireball', 'playWhoosh'],
+      clash: ['playClash', 'playParry'],
       super: ['playSuper', 'super', 'playHit'],
       counter: ['playCounter', 'playHit'],
       ko: ['playKO', 'ko', 'playHeavyHit'],

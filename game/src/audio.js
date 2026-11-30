@@ -6,7 +6,7 @@ class SoundSystem {
   }
 
   init() {
-    if (this.ctx) return;
+    if (this.ctx || typeof window === 'undefined') return;
     try {
       const AudioCtx = window.AudioContext || window.webkitAudioContext;
       if (AudioCtx) {
@@ -24,85 +24,78 @@ class SoundSystem {
     }
   }
 
-  // Whoosh sound for swings and dashes
+  playHit(pitch = 1.0, opts = {}) {
+    if (opts?.heavy) {
+      this.playHeavyHit(pitch);
+    } else {
+      this.playLightHit(pitch);
+    }
+  }
+
+  playCounter(pitch = 1.15) {
+    this.playHeavyHit(pitch * 1.15);
+  }
+
   playWhoosh(pitch = 300) {
     if (!this.enabled) return;
     this.ensureContext();
     if (!this.ctx) return;
-
     try {
       const osc = this.ctx.createOscillator();
       const gain = this.ctx.createGain();
       const now = this.ctx.currentTime;
-
       osc.type = 'sine';
       osc.frequency.setValueAtTime(pitch, now);
       osc.frequency.exponentialRampToValueAtTime(80, now + 0.14);
-
-      gain.gain.setValueAtTime(0.2, now);
+      gain.gain.setValueAtTime(0.18, now);
       gain.gain.exponentialRampToValueAtTime(0.01, now + 0.14);
-
       osc.connect(gain);
       gain.connect(this.ctx.destination);
-
       osc.start(now);
       osc.stop(now + 0.15);
     } catch {}
   }
 
-  // Light strike impact
-  playLightHit() {
+  playLightHit(pitch = 1.0) {
     if (!this.enabled) return;
     this.ensureContext();
     if (!this.ctx) return;
-
     try {
       const now = this.ctx.currentTime;
       const osc = this.ctx.createOscillator();
       const gain = this.ctx.createGain();
-
       osc.type = 'triangle';
-      osc.frequency.setValueAtTime(440, now);
-      osc.frequency.exponentialRampToValueAtTime(110, now + 0.08);
-
-      gain.gain.setValueAtTime(0.35, now);
+      osc.frequency.setValueAtTime(420 * pitch, now);
+      osc.frequency.exponentialRampToValueAtTime(105, now + 0.08);
+      gain.gain.setValueAtTime(0.32, now);
       gain.gain.exponentialRampToValueAtTime(0.01, now + 0.08);
-
       osc.connect(gain);
       gain.connect(this.ctx.destination);
-
       osc.start(now);
       osc.stop(now + 0.09);
     } catch {}
   }
 
-  // Heavy strike impact with metallic bass
-  playHeavyHit() {
+  playHeavyHit(pitch = 1.0) {
     if (!this.enabled) return;
     this.ensureContext();
     if (!this.ctx) return;
-
     try {
       const now = this.ctx.currentTime;
       const osc = this.ctx.createOscillator();
       const oscBass = this.ctx.createOscillator();
       const gain = this.ctx.createGain();
-
       osc.type = 'sawtooth';
-      osc.frequency.setValueAtTime(220, now);
-      osc.frequency.exponentialRampToValueAtTime(50, now + 0.22);
-
+      osc.frequency.setValueAtTime(220 * pitch, now);
+      osc.frequency.exponentialRampToValueAtTime(48, now + 0.22);
       oscBass.type = 'sine';
       oscBass.frequency.setValueAtTime(120, now);
       oscBass.frequency.exponentialRampToValueAtTime(30, now + 0.25);
-
-      gain.gain.setValueAtTime(0.45, now);
+      gain.gain.setValueAtTime(0.4, now);
       gain.gain.exponentialRampToValueAtTime(0.01, now + 0.25);
-
       osc.connect(gain);
       oscBass.connect(gain);
       gain.connect(this.ctx.destination);
-
       osc.start(now);
       oscBass.start(now);
       osc.stop(now + 0.26);
@@ -110,142 +103,111 @@ class SoundSystem {
     } catch {}
   }
 
-  // Shield deflection block sound
   playBlock() {
     if (!this.enabled) return;
     this.ensureContext();
     if (!this.ctx) return;
-
     try {
       const now = this.ctx.currentTime;
       const osc = this.ctx.createOscillator();
       const gain = this.ctx.createGain();
-
       osc.type = 'square';
       osc.frequency.setValueAtTime(880, now);
-      osc.frequency.exponentialRampToValueAtTime(600, now + 0.1);
-
-      gain.gain.setValueAtTime(0.2, now);
+      osc.frequency.exponentialRampToValueAtTime(560, now + 0.1);
+      gain.gain.setValueAtTime(0.18, now);
       gain.gain.exponentialRampToValueAtTime(0.01, now + 0.1);
-
       osc.connect(gain);
       gain.connect(this.ctx.destination);
-
       osc.start(now);
       osc.stop(now + 0.11);
     } catch {}
   }
 
-  // Katana sharp blade slice
-  playSlash() {
+  playParry() {
     if (!this.enabled) return;
     this.ensureContext();
     if (!this.ctx) return;
+    try {
+      const now = this.ctx.currentTime;
+      [1046.5, 1567.98].forEach((freq, idx) => {
+        const osc = this.ctx.createOscillator();
+        const gain = this.ctx.createGain();
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(freq, now + idx * 0.03);
+        osc.frequency.exponentialRampToValueAtTime(freq * 1.15, now + 0.18);
+        gain.gain.setValueAtTime(0.28, now + idx * 0.03);
+        gain.gain.exponentialRampToValueAtTime(0.01, now + 0.22);
+        osc.connect(gain);
+        gain.connect(this.ctx.destination);
+        osc.start(now + idx * 0.03);
+        osc.stop(now + 0.23);
+      });
+    } catch {}
+  }
 
+  playFireball() {
+    if (!this.enabled) return;
+    this.ensureContext();
+    if (!this.ctx) return;
     try {
       const now = this.ctx.currentTime;
       const osc = this.ctx.createOscillator();
       const gain = this.ctx.createGain();
-
       osc.type = 'sawtooth';
-      osc.frequency.setValueAtTime(1200, now);
-      osc.frequency.exponentialRampToValueAtTime(200, now + 0.15);
-
-      gain.gain.setValueAtTime(0.3, now);
-      gain.gain.exponentialRampToValueAtTime(0.01, now + 0.15);
-
+      osc.frequency.setValueAtTime(520, now);
+      osc.frequency.exponentialRampToValueAtTime(160, now + 0.18);
+      gain.gain.setValueAtTime(0.22, now);
+      gain.gain.exponentialRampToValueAtTime(0.01, now + 0.18);
       osc.connect(gain);
       gain.connect(this.ctx.destination);
-
       osc.start(now);
-      osc.stop(now + 0.16);
+      osc.stop(now + 0.19);
     } catch {}
   }
 
-  // Thunder lightning crack
-  playThunder() {
-    if (!this.enabled) return;
-    this.ensureContext();
-    if (!this.ctx) return;
-
-    try {
-      const now = this.ctx.currentTime;
-      const osc1 = this.ctx.createOscillator();
-      const osc2 = this.ctx.createOscillator();
-      const gain = this.ctx.createGain();
-
-      osc1.type = 'sawtooth';
-      osc1.frequency.setValueAtTime(320, now);
-      osc1.frequency.linearRampToValueAtTime(80, now + 0.3);
-
-      osc2.type = 'square';
-      osc2.frequency.setValueAtTime(150, now);
-      osc2.frequency.exponentialRampToValueAtTime(40, now + 0.35);
-
-      gain.gain.setValueAtTime(0.4, now);
-      gain.gain.exponentialRampToValueAtTime(0.01, now + 0.35);
-
-      osc1.connect(gain);
-      osc2.connect(gain);
-      gain.connect(this.ctx.destination);
-
-      osc1.start(now);
-      osc2.start(now);
-      osc1.stop(now + 0.36);
-      osc2.stop(now + 0.36);
-    } catch {}
+  playClash() {
+    this.playParry();
+    this.playHeavyHit(1.2);
   }
 
-  // Super move activation chord
   playSuper() {
     if (!this.enabled) return;
     this.ensureContext();
     if (!this.ctx) return;
-
     try {
       const now = this.ctx.currentTime;
       [440, 554.37, 659.25, 880].forEach((freq, idx) => {
         const osc = this.ctx.createOscillator();
         const gain = this.ctx.createGain();
-
         osc.type = 'sine';
         osc.frequency.setValueAtTime(freq, now + idx * 0.05);
-
         gain.gain.setValueAtTime(0.2, now + idx * 0.05);
         gain.gain.exponentialRampToValueAtTime(0.01, now + 0.6);
-
         osc.connect(gain);
         gain.connect(this.ctx.destination);
-
         osc.start(now + idx * 0.05);
         osc.stop(now + 0.65);
       });
     } catch {}
   }
 
-  // K.O. gong / impact
   playKO() {
     if (!this.enabled) return;
     this.ensureContext();
     if (!this.ctx) return;
-
     try {
       const now = this.ctx.currentTime;
       const osc = this.ctx.createOscillator();
       const gain = this.ctx.createGain();
-
       osc.type = 'sine';
       osc.frequency.setValueAtTime(110, now);
-      osc.frequency.exponentialRampToValueAtTime(30, now + 1.2);
-
-      gain.gain.setValueAtTime(0.6, now);
-      gain.gain.exponentialRampToValueAtTime(0.01, now + 1.2);
-
+      osc.frequency.exponentialRampToValueAtTime(30, now + 1.1);
+      gain.gain.setValueAtTime(0.55, now);
+      gain.gain.exponentialRampToValueAtTime(0.01, now + 1.1);
       osc.connect(gain);
       gain.connect(this.ctx.destination);
-
       osc.start(now);
-      osc.stop(now + 1.25);
+      osc.stop(now + 1.15);
     } catch {}
   }
 }

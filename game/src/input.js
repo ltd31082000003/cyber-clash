@@ -1,193 +1,156 @@
-// Input Controller: Keyboard Input Handling & Intelligent CPU Opponent
+// Input Controller: Pure 2-Player Keyboard Snapshot & Tactical CPU AI
 import { STATES } from './fighter.js';
-import { PHYSICS, GROUND_Y } from './config.js';
+
+const P2_KEYS = new Set([
+  'ArrowLeft',
+  'ArrowRight',
+  'ArrowUp',
+  'ArrowDown',
+  'KeyJ',
+  'KeyK',
+  'KeyL',
+  'KeyU',
+]);
 
 export class InputController {
   constructor() {
     this.keys = new Set();
-    this.cpuEnabled = true; // P2 controlled by CPU if no local P2 keys pressed
-    this.lastP2InputTime = 0;
+    this.cpuEnabled = true;
+    this.cpuChainTimer = 0;
+    this.cpuChainStep = 0;
 
-    window.addEventListener('keydown', (e) => {
-      this.keys.add(e.code);
-      // Check if user is actively controlling P2
-      if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'KeyJ', 'KeyK', 'KeyL', 'KeyU'].includes(e.code)) {
-        this.cpuEnabled = false;
-        this.lastP2InputTime = Date.now();
-      }
-    });
+    if (typeof window !== 'undefined') {
+      window.addEventListener('keydown', (e) => {
+        this.keys.add(e.code);
+        if (P2_KEYS.has(e.code)) {
+          this.cpuEnabled = false;
+        }
+      });
 
-    window.addEventListener('keyup', (e) => {
-      this.keys.delete(e.code);
-    });
+      window.addEventListener('keyup', (e) => {
+        this.keys.delete(e.code);
+      });
+    }
   }
 
   isDown(code) {
     return this.keys.has(code);
   }
 
-  // Handle Player 1 (Kai)
-  updateP1(fighter, opponent) {
-    if (fighter.hitstopFrames > 0 || fighter.state === STATES.ATTACK || fighter.state === STATES.HITSTUN || fighter.state === STATES.KO) return;
-
-    // Attacks take priority
-    if (this.isDown('KeyH')) {
-      fighter.startMove('super');
-      return;
-    }
-    if (this.isDown('KeyG')) {
-      fighter.startMove('heavy');
-      return;
-    }
-    if (this.isDown('KeyF')) {
-      fighter.startMove('light');
-      return;
-    }
-    if (this.isDown('KeyR')) {
-      fighter.startMove('special');
-      return;
-    }
-
-    // Blocking: Dedicated Guard key (KeyS)
-    if (this.isDown('KeyS')) {
-      fighter.state = STATES.BLOCK;
-      fighter.vx = 0;
-      return;
-    }
-
-    // Jump
-    if (this.isDown('KeyW') && fighter.y >= GROUND_Y) {
-      fighter.state = STATES.JUMP;
-      fighter.vy = PHYSICS.JUMP_IMPULSE;
-      return;
-    }
-
-    // Fluid Movement (Move freely left/right without locking into block)
-    if (this.isDown('KeyA')) {
-      fighter.state = STATES.WALK;
-      fighter.vx = -PHYSICS.WALK_SPEED;
-    } else if (this.isDown('KeyD')) {
-      fighter.state = STATES.WALK;
-      fighter.vx = PHYSICS.WALK_SPEED;
-    } else {
-      if (fighter.state === STATES.WALK || fighter.state === STATES.BLOCK) {
-        fighter.state = STATES.IDLE;
-      }
-    }
+  getP1Input() {
+    const block = this.isDown('KeyS');
+    return {
+      left: this.isDown('KeyA'),
+      right: this.isDown('KeyD'),
+      up: this.isDown('KeyW'),
+      down: block,
+      block,
+      light: this.isDown('KeyF'),
+      heavy: this.isDown('KeyG'),
+      special: this.isDown('KeyR'),
+      super: this.isDown('KeyH'),
+    };
   }
 
-  // Handle Player 2 (Volt) - Human or CPU
-  updateP2(fighter, opponent, rng) {
-    if (fighter.hitstopFrames > 0 || fighter.state === STATES.ATTACK || fighter.state === STATES.HITSTUN || fighter.state === STATES.KO) return;
-
+  getP2Input(cpu, player, rng, projectiles = []) {
     if (!this.cpuEnabled) {
-      // Human Player 2 (Arrow keys + J/K/L/U)
-      if (this.isDown('KeyL')) {
-        fighter.startMove('super');
-        return;
-      }
-      if (this.isDown('KeyK')) {
-        fighter.startMove('heavy');
-        return;
-      }
-      if (this.isDown('KeyJ')) {
-        fighter.startMove('light');
-        return;
-      }
-      if (this.isDown('KeyU')) {
-        fighter.startMove('special');
-        return;
-      }
-
-      // Guard: Down arrow
-      if (this.isDown('ArrowDown')) {
-        fighter.state = STATES.BLOCK;
-        fighter.vx = 0;
-        return;
-      }
-
-      // Jump
-      if (this.isDown('ArrowUp') && fighter.y >= GROUND_Y) {
-        fighter.state = STATES.JUMP;
-        fighter.vy = PHYSICS.JUMP_IMPULSE;
-        return;
-      }
-
-      // Movement
-      if (this.isDown('ArrowLeft')) {
-        fighter.state = STATES.WALK;
-        fighter.vx = -PHYSICS.WALK_SPEED;
-      } else if (this.isDown('ArrowRight')) {
-        fighter.state = STATES.WALK;
-        fighter.vx = PHYSICS.WALK_SPEED;
-      } else {
-        if (fighter.state === STATES.WALK || fighter.state === STATES.BLOCK) {
-          fighter.state = STATES.IDLE;
-        }
-      }
-    } else {
-      // Intelligent CPU Opponent
-      this.updateCPU(fighter, opponent, rng);
+      const block = this.isDown('ArrowDown');
+      return {
+        left: this.isDown('ArrowLeft'),
+        right: this.isDown('ArrowRight'),
+        up: this.isDown('ArrowUp'),
+        down: block,
+        block,
+        light: this.isDown('KeyJ'),
+        heavy: this.isDown('KeyK'),
+        special: this.isDown('KeyU'),
+        super: this.isDown('KeyL'),
+      };
     }
+    return this.getCPUInput(cpu, player, rng, projectiles);
   }
 
-  // Tactical CPU logic
-  updateCPU(cpu, player, rng) {
+  getCPUInput(cpu, player, rng, projectiles = []) {
+    const out = {
+      left: false,
+      right: false,
+      up: false,
+      down: false,
+      block: false,
+      light: false,
+      heavy: false,
+      special: false,
+      super: false,
+    };
+
+    if (!cpu || !player || cpu.state === STATES.KO || player.state === STATES.KO) {
+      return out;
+    }
+
     const dist = Math.abs(cpu.x - player.x);
-    const opponentAttacking = player.state === STATES.ATTACK;
+    const towardLeft = player.x < cpu.x;
 
-    // 1. Reactive Block: if player attacks and CPU is in range, 65% chance to block
-    if (opponentAttacking && dist < 140) {
-      if (rng.next() < 0.65) {
-        cpu.state = STATES.BLOCK;
-        cpu.vx = 0;
-        return;
+    // 1. Continue 3-hit combo chain when cancelable (light -> heavy -> special)
+    if (cpu.state === STATES.ATTACK && cpu.moveHasHit) {
+      if (cpu.moveKey === 'light') {
+        out.heavy = true;
+        return out;
+      }
+      if (cpu.moveKey === 'heavy') {
+        out.special = true;
+        return out;
       }
     }
 
-    // 2. Super Unleash: if Super meter full and in range
-    if (cpu.superMeter >= 100 && dist < 160 && rng.next() < 0.25) {
-      cpu.startMove('super');
-      return;
+    // 2. Evade or parry incoming projectile
+    const incomingProj = projectiles.find(
+      (p) => p.active && p.ownerId !== cpu.id && Math.abs(p.x - cpu.x) < 190,
+    );
+    if (incomingProj) {
+      if (cpu.isGrounded && rng.next() < 0.35) {
+        out.up = true;
+        out[towardLeft ? 'left' : 'right'] = true;
+        return out;
+      }
+      if (rng.next() < 0.72) {
+        out.block = true;
+        return out;
+      }
     }
 
-    // 3. Close Range Combat
-    if (dist < 110) {
+    // 3. Reactive block / timed parry against melee swing
+    if (player.state === STATES.ATTACK && dist < 145 && rng.next() < 0.6) {
+      out.block = true;
+      return out;
+    }
+
+    // 4. Super Overdrive when meter full and in range
+    if (cpu.superMeter >= 100 && dist < 165 && rng.next() < 0.25) {
+      out.super = true;
+      return out;
+    }
+
+    // 5. Close range pressure & combo starter
+    if (dist < 115) {
       const roll = rng.next();
-      if (roll < 0.28) {
-        cpu.startMove('light');
-      } else if (roll < 0.55) {
-        cpu.startMove('heavy');
-      } else if (roll < 0.70) {
-        cpu.startMove('special');
-      } else if (roll < 0.85) {
-        // Step back for spacing
-        cpu.state = STATES.WALK;
-        cpu.vx = cpu.facing === 1 ? -PHYSICS.WALK_SPEED : PHYSICS.WALK_SPEED;
-      } else {
-        cpu.state = STATES.BLOCK;
-      }
-      return;
+      if (roll < 0.32) out.light = true;
+      else if (roll < 0.56) out.heavy = true;
+      else if (roll < 0.68) out.special = true;
+      else if (roll < 0.82) out[towardLeft ? 'right' : 'left'] = true;
+      else out.block = true;
+      return out;
     }
 
-    // 4. Mid Range Approach / Jump
-    if (dist >= 110 && dist < 280) {
-      const roll = rng.next();
-      if (roll < 0.12 && cpu.y >= GROUND_Y) {
-        // Jump attack approach
-        cpu.state = STATES.JUMP;
-        cpu.vy = PHYSICS.JUMP_IMPULSE;
-        cpu.vx = cpu.facing === 1 ? PHYSICS.WALK_SPEED * 1.2 : -PHYSICS.WALK_SPEED * 1.2;
-      } else {
-        // Walk towards player
-        cpu.state = STATES.WALK;
-        cpu.vx = cpu.x < player.x ? PHYSICS.WALK_SPEED : -PHYSICS.WALK_SPEED;
-      }
-      return;
+    // 6. Mid-to-far fireball zoning & approach
+    if (dist >= 240 && rng.next() < 0.045) {
+      out.special = true;
+      return out;
     }
 
-    // 5. Far Range Approach
-    cpu.state = STATES.WALK;
-    cpu.vx = cpu.x < player.x ? PHYSICS.WALK_SPEED : -PHYSICS.WALK_SPEED;
+    if (dist < 260 && rng.next() < 0.04 && cpu.isGrounded) {
+      out.up = true;
+    }
+    out[towardLeft ? 'left' : 'right'] = true;
+    return out;
   }
 }

@@ -1,4 +1,4 @@
-// Stage rendering: Neo-Tokyo Cyberpunk Rooftop Arena with Parallax & Rain
+// Stage rendering: Neo-Tokyo Cyberpunk Rooftop Arena with atmospheric separation behind fighters
 import { CANVAS_WIDTH, CANVAS_HEIGHT, GROUND_Y } from './config.js';
 
 export class CyberpunkStage {
@@ -7,28 +7,26 @@ export class CyberpunkStage {
     this.time = 0;
     this.rainDrops = [];
     this.initRain();
-    this.billboardFlicker = 0;
   }
 
   initRain() {
     this.rainDrops = [];
-    for (let i = 0; i < 90; i++) {
+    for (let i = 0; i < 85; i++) {
       this.rainDrops.push({
         x: this.rng.range(0, CANVAS_WIDTH),
         y: this.rng.range(0, CANVAS_HEIGHT),
-        len: this.rng.range(12, 28),
+        len: this.rng.range(12, 26),
         speed: this.rng.range(16, 24),
-        alpha: this.rng.range(0.15, 0.45),
+        alpha: this.rng.range(0.12, 0.32),
       });
     }
   }
 
   update(dt = 1) {
     this.time += dt * 0.03;
-    // Update rain
     for (const drop of this.rainDrops) {
       drop.y += drop.speed * dt;
-      drop.x -= drop.speed * 0.25 * dt; // Wind angle
+      drop.x -= drop.speed * 0.25 * dt;
       if (drop.y > CANVAS_HEIGHT) {
         drop.y = -20;
         drop.x = this.rng.range(0, CANVAS_WIDTH + 100);
@@ -37,91 +35,95 @@ export class CyberpunkStage {
   }
 
   render(ctx) {
-    // 1. Dark Cyberpunk Sky Gradient
-    const skyGrad = ctx.createLinearGradient(0, 0, 0, CANVAS_HEIGHT);
-    skyGrad.addColorStop(0, '#050714');
-    skyGrad.addColorStop(0.5, '#0b112c');
-    skyGrad.addColorStop(0.85, '#1e1035');
-    skyGrad.addColorStop(1, '#080511');
+    // 1. Deep Cyberpunk Night Sky + Atmospheric Horizon Backlight (helps sprites pop!)
+    const skyGrad = ctx.createLinearGradient(0, 0, 0, GROUND_Y);
+    skyGrad.addColorStop(0, '#040611');
+    skyGrad.addColorStop(0.52, '#0c1433');
+    skyGrad.addColorStop(0.84, '#1b1d4a');
+    skyGrad.addColorStop(1, '#262359');
     ctx.fillStyle = skyGrad;
-    ctx.fillRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
+    ctx.fillRect(0, 0, CANVAS_WIDTH, GROUND_Y);
 
-    // 2. Distant Cyberpunk Skyline (Layer 1 - deep background silhouette)
+    // Subtle atmospheric radial rim glow behind center arena (y=360..580)
+    const rimGrad = ctx.createRadialGradient(CANVAS_WIDTH * 0.5, GROUND_Y - 70, 40, CANVAS_WIDTH * 0.5, GROUND_Y - 70, 560);
+    rimGrad.addColorStop(0, 'rgba(99, 102, 241, 0.22)');
+    rimGrad.addColorStop(0.6, 'rgba(56, 189, 248, 0.08)');
+    rimGrad.addColorStop(1, 'rgba(5, 7, 20, 0)');
+    ctx.fillStyle = rimGrad;
+    ctx.fillRect(0, 140, CANVAS_WIDTH, GROUND_Y - 140);
+
+    // 2. Distant Skyline Silhouette (dimmed so foreground fighters read crisply)
     ctx.save();
-    ctx.fillStyle = '#0a0d20';
+    ctx.fillStyle = 'rgba(8, 12, 28, 0.85)';
     const bldCount1 = 14;
     const bldWidth1 = CANVAS_WIDTH / bldCount1;
     for (let i = 0; i < bldCount1; i++) {
-      const h = 260 + Math.sin(i * 1.7) * 80 + (i % 3) * 45;
+      const h = 250 + Math.sin(i * 1.7) * 70 + (i % 3) * 40;
       const bx = i * bldWidth1;
       const by = GROUND_Y - h;
-      ctx.fillRect(bx, by, bldWidth1 + 2, h + 100);
+      ctx.fillRect(bx, by, bldWidth1 + 2, h + 10);
 
-      // Distant building beacon lights
-      ctx.fillStyle = i % 2 === 0 ? 'rgba(255, 42, 85, 0.5)' : 'rgba(0, 210, 255, 0.5)';
+      ctx.fillStyle = i % 2 === 0 ? 'rgba(255, 42, 85, 0.35)' : 'rgba(0, 210, 255, 0.35)';
       ctx.beginPath();
-      ctx.arc(bx + bldWidth1 / 2, by + 4, 2.5, 0, Math.PI * 2);
+      ctx.arc(bx + bldWidth1 / 2, by + 4, 2, 0, Math.PI * 2);
       ctx.fill();
-      ctx.fillStyle = '#0a0d20';
+      ctx.fillStyle = 'rgba(8, 12, 28, 0.85)';
     }
     ctx.restore();
 
-    // 3. Midground Skyscrapers with Neon Holograms & Windows
+    // 3. Midground Skyscrapers (subdued contrast + high-placed muted neon signs)
     ctx.save();
     const bldCount2 = 9;
     const bldWidth2 = CANVAS_WIDTH / bldCount2;
     for (let i = 0; i < bldCount2; i++) {
-      const h = 200 + Math.cos(i * 2.1) * 70 + (i % 2) * 60;
+      const h = 210 + Math.cos(i * 2.1) * 65 + (i % 2) * 55;
       const bx = i * bldWidth2 + 10;
       const by = GROUND_Y - h;
 
-      // Building gradient
       const bGrad = ctx.createLinearGradient(bx, by, bx, GROUND_Y);
-      bGrad.addColorStop(0, '#101736');
-      bGrad.addColorStop(1, '#090d1f');
+      bGrad.addColorStop(0, 'rgba(15, 23, 52, 0.72)');
+      bGrad.addColorStop(1, 'rgba(13, 18, 42, 0.55)');
       ctx.fillStyle = bGrad;
       ctx.fillRect(bx, by, bldWidth2 - 15, h);
 
-      // Window grid lights
-      ctx.fillStyle = 'rgba(147, 197, 253, 0.15)';
-      for (let wy = by + 20; wy < GROUND_Y - 40; wy += 22) {
-        for (let wx = bx + 8; wx < bx + bldWidth2 - 25; wx += 16) {
-          if ((Math.sin(wx * 11 + wy * 13) > 0.1)) {
-            ctx.fillRect(wx, wy, 8, 12);
+      ctx.fillStyle = 'rgba(147, 197, 253, 0.09)';
+      for (let wy = by + 22; wy < GROUND_Y - 120; wy += 24) {
+        for (let wx = bx + 10; wx < bx + bldWidth2 - 28; wx += 18) {
+          if (Math.sin(wx * 11 + wy * 13) > 0.15) {
+            ctx.fillRect(wx, wy, 7, 10);
           }
         }
       }
 
-      // Neon Japanese Cyber Kanji Billboards (Shifted off dead-center so sprites stand out crisply)
-      if (i === 1) {
-        this.renderNeonBillboard(ctx, bx + 15, by + 30, '決戦', '#ff2a55', '#ffe600');
-      } else if (i === 3) {
-        this.renderNeonBillboard(ctx, bx + 20, by + 45, '雷神', '#00d2ff', '#38bdf8');
-      } else if (i === 7) {
-        this.renderNeonBillboard(ctx, bx + 15, by + 25, '電脳', '#a855f7', '#ec4899');
+      // Placed near skyscraper tops & dimmed to 45% alpha so they never compete with sprites
+      if (i === 0) {
+        this.renderNeonBillboard(ctx, bx + 18, by + 18, '決戦', '#ff2a55', '#fda4af');
+      } else if (i === 4) {
+        this.renderNeonBillboard(ctx, bx + 26, by + 16, '雷神', '#00d2ff', '#7dd3fc');
+      } else if (i === 8) {
+        this.renderNeonBillboard(ctx, bx + 18, by + 18, '電脳', '#a855f7', '#e9d5ff');
       }
     }
     ctx.restore();
 
-    // 4. Industrial Rooftop Arena Platform (Foreground Stage)
+    // 4. Industrial Rooftop Arena Platform
     ctx.save();
-    // Platform Base
     const platGrad = ctx.createLinearGradient(0, GROUND_Y, 0, CANVAS_HEIGHT);
-    platGrad.addColorStop(0, '#1a1f36');
-    platGrad.addColorStop(0.08, '#0f1424');
-    platGrad.addColorStop(0.3, '#090c17');
-    platGrad.addColorStop(1, '#04050a');
+    platGrad.addColorStop(0, '#1e2542');
+    platGrad.addColorStop(0.12, '#10162b');
+    platGrad.addColorStop(0.45, '#090d1a');
+    platGrad.addColorStop(1, '#04050b');
     ctx.fillStyle = platGrad;
     ctx.fillRect(0, GROUND_Y, CANVAS_WIDTH, CANVAS_HEIGHT - GROUND_Y);
 
-    // High-Tech Neon Strip Floor Border
+    // High-Tech Neon Strip Floor Horizon
     const neonLine = ctx.createLinearGradient(0, 0, CANVAS_WIDTH, 0);
     neonLine.addColorStop(0, '#ff2a55');
-    neonLine.addColorStop(0.5, '#9333ea');
+    neonLine.addColorStop(0.5, '#a855f7');
     neonLine.addColorStop(1, '#00d2ff');
     ctx.strokeStyle = neonLine;
     ctx.lineWidth = 4;
-    ctx.shadowColor = '#00d2ff';
+    ctx.shadowColor = '#38bdf8';
     ctx.shadowBlur = 12;
     ctx.beginPath();
     ctx.moveTo(0, GROUND_Y);
@@ -129,16 +131,16 @@ export class CyberpunkStage {
     ctx.stroke();
     ctx.shadowBlur = 0;
 
-    // Metal Grate Grid Lines & Reflections
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.05)';
+    // Perspective Deck Grid
+    ctx.strokeStyle = 'rgba(148, 163, 184, 0.08)';
     ctx.lineWidth = 1;
-    for (let x = 0; x < CANVAS_WIDTH; x += 40) {
+    for (let x = 0; x < CANVAS_WIDTH; x += 44) {
       ctx.beginPath();
       ctx.moveTo(x, GROUND_Y);
-      ctx.lineTo(x - 60, CANVAS_HEIGHT);
+      ctx.lineTo(x + (x - CANVAS_WIDTH * 0.5) * 0.16, CANVAS_HEIGHT);
       ctx.stroke();
     }
-    for (let y = GROUND_Y + 25; y < CANVAS_HEIGHT; y += 30) {
+    for (let y = GROUND_Y + 24; y < CANVAS_HEIGHT; y += 28) {
       ctx.beginPath();
       ctx.moveTo(0, y);
       ctx.lineTo(CANVAS_WIDTH, y);
@@ -146,28 +148,28 @@ export class CyberpunkStage {
     }
 
     // Wet Ground Neon Reflections
-    const puddleGrad1 = ctx.createRadialGradient(380, GROUND_Y + 45, 10, 380, GROUND_Y + 45, 220);
-    puddleGrad1.addColorStop(0, 'rgba(255, 42, 85, 0.22)');
+    const puddleGrad1 = ctx.createRadialGradient(380, GROUND_Y + 42, 10, 380, GROUND_Y + 42, 230);
+    puddleGrad1.addColorStop(0, 'rgba(255, 42, 85, 0.18)');
     puddleGrad1.addColorStop(1, 'rgba(255, 42, 85, 0)');
     ctx.fillStyle = puddleGrad1;
     ctx.beginPath();
-    ctx.ellipse(380, GROUND_Y + 45, 220, 35, 0, 0, Math.PI * 2);
+    ctx.ellipse(380, GROUND_Y + 42, 230, 32, 0, 0, Math.PI * 2);
     ctx.fill();
 
-    const puddleGrad2 = ctx.createRadialGradient(900, GROUND_Y + 45, 10, 900, GROUND_Y + 45, 220);
-    puddleGrad2.addColorStop(0, 'rgba(0, 210, 255, 0.22)');
+    const puddleGrad2 = ctx.createRadialGradient(900, GROUND_Y + 42, 10, 900, GROUND_Y + 42, 230);
+    puddleGrad2.addColorStop(0, 'rgba(0, 210, 255, 0.18)');
     puddleGrad2.addColorStop(1, 'rgba(0, 210, 255, 0)');
     ctx.fillStyle = puddleGrad2;
     ctx.beginPath();
-    ctx.ellipse(900, GROUND_Y + 45, 220, 35, 0, 0, Math.PI * 2);
+    ctx.ellipse(900, GROUND_Y + 42, 230, 32, 0, 0, Math.PI * 2);
     ctx.fill();
 
     ctx.restore();
 
-    // 5. Ambient Cyberpunk Rain
+    // 5. Subtle Cyberpunk Rain
     ctx.save();
-    ctx.strokeStyle = 'rgba(186, 230, 253, 0.35)';
-    ctx.lineWidth = 1.2;
+    ctx.strokeStyle = 'rgba(186, 230, 253, 0.24)';
+    ctx.lineWidth = 1.1;
     for (const drop of this.rainDrops) {
       ctx.beginPath();
       ctx.moveTo(drop.x, drop.y);
@@ -179,25 +181,23 @@ export class CyberpunkStage {
 
   renderNeonBillboard(ctx, x, y, text, primaryColor, secondaryColor) {
     ctx.save();
-    // Billboard backing frame
-    ctx.fillStyle = 'rgba(10, 14, 30, 0.85)';
+    ctx.globalAlpha = 0.42;
+    ctx.fillStyle = 'rgba(8, 12, 26, 0.85)';
     ctx.strokeStyle = primaryColor;
-    ctx.lineWidth = 2;
+    ctx.lineWidth = 1.5;
     ctx.shadowColor = primaryColor;
-    ctx.shadowBlur = 8;
-    ctx.fillRect(x - 8, y - 8, 70, 75);
-    ctx.strokeRect(x - 8, y - 8, 70, 75);
+    ctx.shadowBlur = 6;
+    ctx.fillRect(x - 6, y - 6, 56, 62);
+    ctx.strokeRect(x - 6, y - 6, 56, 62);
 
-    // Glowing Text
     ctx.fillStyle = secondaryColor;
-    ctx.font = 'bold 22px sans-serif';
+    ctx.font = 'bold 18px sans-serif';
     ctx.textAlign = 'center';
-    ctx.shadowColor = primaryColor;
-    ctx.shadowBlur = 14;
+    ctx.shadowBlur = 8;
 
     const chars = text.split('');
     chars.forEach((c, idx) => {
-      ctx.fillText(c, x + 27, y + 24 + idx * 24);
+      ctx.fillText(c, x + 22, y + 18 + idx * 21);
     });
     ctx.restore();
   }
