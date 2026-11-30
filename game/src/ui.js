@@ -1,392 +1,477 @@
-// Arcade HUD & Match Overlay Rendering
-import { CANVAS_WIDTH, CANVAS_HEIGHT, MATCH, FIGHTER_IDS, COMBO_SCALING, getComboMultiplier } from './config.js';
+/**
+ * Arcade HUD & Announcement UI Renderer for CyberClash:
+ * - Angled top health bars with golden damage lag trails
+ * - Center countdown timer (99) and round win orbs
+ * - Fighter nameplates
+ * - Bottom 3-segment EX Super gauges with MAX glow
+ * - Combo announcer plaques ("3 HITS - BRUTAL", "5 HITS - OVERDRIVE")
+ * - Center announcement ribbon ("ROUND 1", "FIGHT", "K.O.", "VICTORY")
+ */
 
 export class UIRenderer {
-  constructor() {
-    this.bannerText = null;
-    this.bannerSubtext = null;
-    this.bannerColor = '#ffe600';
-    this.bannerAlpha = 0;
-    this.p1ComboShown = 0;
-    this.p2ComboShown = 0;
-    this.p1ComboPop = 0;
-    this.p2ComboPop = 0;
-  }
-
-  showBanner(text, subtext = null, color = '#ffe600') {
-    this.bannerText = text;
-    this.bannerSubtext = subtext;
-    this.bannerColor = color;
-    this.bannerAlpha = 1.0;
-  }
-
-  getComboRank(hits) {
-    if (hits >= 5) {
-      return {
-        label: `${hits} HITS - OVERDRIVE`,
-        rank: 'OVERDRIVE',
-        color: '#ffe600',
-        accent: '#ff2a55',
-      };
-    }
-    if (hits === 4) {
-      return {
-        label: '4 HITS - SAVAGE',
-        rank: 'SAVAGE',
-        color: '#ff6b8b',
-        accent: '#ff2a55',
-      };
-    }
-    if (hits === 3) {
-      return {
-        label: '3 HITS - BRUTAL',
-        rank: 'BRUTAL',
-        color: '#fb923c',
-        accent: '#f97316',
-      };
-    }
-    return {
-      label: `${hits} HITS - CHAIN`,
-      rank: 'CHAIN',
-      color: '#38bdf8',
-      accent: '#00d2ff',
+  constructor(options = {}) {
+    this.width = options.width ?? 1280;
+    this.height = options.height ?? 720;
+    this.time = 0;
+    this.announcement = null;
+    this.comboDisplay = {
+      1: { count: 0, damage: 0, timer: 0, pop: 0 },
+      2: { count: 0, damage: 0, timer: 0, pop: 0 },
     };
   }
 
-  update(dt = 1) {
-    if (this.bannerAlpha > 0) {
-      this.bannerAlpha = Math.max(0, this.bannerAlpha - 0.015 * dt);
+  announce(text, subtext = '', duration = 90) {
+    this.announcement = {
+      text: String(text).toUpperCase(),
+      subtext: subtext ? String(subtext).toUpperCase() : '',
+      timer: duration,
+      maxDuration: Math.max(1, duration),
+    };
+  }
+
+  clearAnnouncement() {
+    this.announcement = null;
+  }
+
+  /**
+   * Formats combo tier label according to CyberClash arcade milestones.
+   */
+  getComboTitle(hits) {
+    if (hits >= 5) return `${hits} HITS - OVERDRIVE`;
+    if (hits === 4) return '4 HITS - BRUTAL';
+    if (hits === 3) return '3 HITS - BRUTAL';
+    if (hits === 2) return '2 HITS - CHAIN';
+    return `${hits} HIT`;
+  }
+
+  update(dt = 1 / 60) {
+    this.time += dt;
+    if (this.announcement) {
+      this.announcement.timer -= dt * 60;
+      if (this.announcement.timer <= 0) {
+        this.announcement = null;
+      }
     }
-    if (this.p1ComboPop > 0) {
-      this.p1ComboPop = Math.max(0, this.p1ComboPop - 0.08 * dt);
-    }
-    if (this.p2ComboPop > 0) {
-      this.p2ComboPop = Math.max(0, this.p2ComboPop - 0.08 * dt);
+    for (const side of [1, 2]) {
+      const c = this.comboDisplay[side];
+      if (c.pop > 0) c.pop = Math.max(0, c.pop - dt * 6);
+      if (c.timer > 0) {
+        c.timer -= dt * 60;
+        if (c.timer <= 0) c.count = 0;
+      }
     }
   }
 
-  render(ctx, f1, f2, roundTimer, roundNum, combat = null) {
+  /**
+   * Renders the complete arcade HUD overlay onto the 2D canvas.
+   */
+  showBanner(text, subtext = '', color = '#ffe600') {
+    this.announce(text, subtext, 120);
+  }
+
+  render(ctx, arg1 = {}, arg2 = null, arg3 = null, arg4 = null, arg5 = null) {
+    let state = {};
+    if (arg1 && typeof arg1 === 'object' && ('p1' in arg1 || 'player1' in arg1)) {
+      state = arg1;
+    } else if (arg1 && typeof arg1 === 'object') {
+      state = {
+        p1: arg1,
+        p2: arg2,
+        timer: arg3 ?? 99,
+        p1Wins: arg1?.roundsWon ?? 0,
+        p2Wins: arg2?.roundsWon ?? 0,
+        roundNum: arg4 ?? 1,
+      };
+    }
+    const w = ctx.canvas?.width || this.width;
+    const h = ctx.canvas?.height || this.height;
+    const p1 = state.p1 ?? state.player1 ?? { name: 'KAI', health: 1000, displayedHealth: 1000, maxHealth: 1000, superMeter: 0, comboCount: 0 };
+    const p2 = state.p2 ?? state.player2 ?? { name: 'VOLT', health: 1000, displayedHealth: 1000, maxHealth: 1000, superMeter: 0, comboCount: 0 };
+    const timer = state.timer ?? 99;
+    const roundsToWin = state.roundsToWin ?? 2;
+    const p1Wins = state.p1Wins ?? 0;
+    const p2Wins = state.p2Wins ?? 0;
+
+    this.#syncComboDisplay(1, p1);
+    this.#syncComboDisplay(2, p2);
+
     ctx.save();
+    this.#renderTopHUD(ctx, w, p1, p2, timer, roundsToWin, p1Wins, p2Wins);
+    this.#renderSuperGauge(ctx, w, h, 1, p1);
+    this.#renderSuperGauge(ctx, w, h, 2, p2);
+    this.#renderComboPlaque(ctx, w, 1);
+    this.#renderComboPlaque(ctx, w, 2);
 
-    // 1. TOP COMBAT BAR CONTAINER
-    // P1 Health Bar (Left to Right)
-    this.renderHealthBar(ctx, 60, 36, 440, 26, f1, true);
+    const activeBanner = state.announcement
+      ? {
+          text: String(state.announcement).toUpperCase(),
+          subtext: state.subAnnouncement ? String(state.subAnnouncement).toUpperCase() : '',
+          progress: 0.5,
+        }
+      : this.announcement
+        ? {
+            text: this.announcement.text,
+            subtext: this.announcement.subtext,
+            progress: 1 - this.announcement.timer / this.announcement.maxDuration,
+          }
+        : null;
 
-    // P2 Health Bar (Right to Left)
-    this.renderHealthBar(ctx, CANVAS_WIDTH - 500, 36, 440, 26, f2, false);
-
-    // Match Timer (Center)
-    this.renderTimer(ctx, CANVAS_WIDTH / 2, 50, roundTimer);
-
-    // Round Win Markers
-    this.renderRoundMarkers(ctx, 460, 76, f1.roundsWon, '#ff2a55');
-    this.renderRoundMarkers(ctx, CANVAS_WIDTH - 460, 76, f2.roundsWon, '#00d2ff', true);
-
-    // Fighter Name Tags & Titles
-    this.renderFighterTag(ctx, 60, 26, f1.profile.name, f1.profile.title, '#ff2a55', true);
-    this.renderFighterTag(ctx, CANVAS_WIDTH - 60, 26, f2.profile.name, f2.profile.title, '#00d2ff', false);
-
-    // Combo Announcers
-    if (combat) {
-      this.syncAndRenderCombo(ctx, 'p1', combat.p1Combo, combat.p1ComboTimer ?? combat.comboTimer ?? 0, '#ff2a55', true);
-      this.syncAndRenderCombo(ctx, 'p2', combat.p2Combo, combat.p2ComboTimer ?? combat.comboTimer ?? 0, '#00d2ff', false);
+    if (activeBanner) {
+      this.#renderCenterRibbon(ctx, w, h, activeBanner);
     }
-
-    // 2. BOTTOM EX SUPER METERS
-    this.renderSuperMeter(ctx, 60, CANVAS_HEIGHT - 50, 280, 16, f1, '#ff2a55', '#ffe600', true);
-    this.renderSuperMeter(ctx, CANVAS_WIDTH - 340, CANVAS_HEIGHT - 50, 280, 16, f2, '#00d2ff', '#38bdf8', false);
-
-    // 3. ANNOUNCEMENT BANNER (ROUND / FIGHT / KO)
-    if (this.bannerAlpha > 0 && this.bannerText) {
-      ctx.save();
-      ctx.globalAlpha = Math.min(1.0, this.bannerAlpha);
-
-      // Dark ribbon background
-      ctx.fillStyle = 'rgba(5, 7, 18, 0.82)';
-      ctx.fillRect(0, CANVAS_HEIGHT / 2 - 80, CANVAS_WIDTH, 140);
-
-      // Glowing border lines
-      ctx.strokeStyle = this.bannerColor;
-      ctx.lineWidth = 3;
-      ctx.shadowColor = this.bannerColor;
-      ctx.shadowBlur = 15;
-      ctx.beginPath();
-      ctx.moveTo(0, CANVAS_HEIGHT / 2 - 80); ctx.lineTo(CANVAS_WIDTH, CANVAS_HEIGHT / 2 - 80);
-      ctx.moveTo(0, CANVAS_HEIGHT / 2 + 60); ctx.lineTo(CANVAS_WIDTH, CANVAS_HEIGHT / 2 + 60);
-      ctx.stroke();
-
-      // Primary Banner Text
-      ctx.font = 'italic 900 68px -apple-system, BlinkMacSystemFont, sans-serif';
-      ctx.textAlign = 'center';
-      ctx.fillStyle = '#ffffff';
-      ctx.shadowColor = this.bannerColor;
-      ctx.shadowBlur = 24;
-      ctx.fillText(this.bannerText, CANVAS_WIDTH / 2, CANVAS_HEIGHT / 2 + 10);
-
-      // Subtext
-      if (this.bannerSubtext) {
-        ctx.font = 'bold 22px sans-serif';
-        ctx.fillStyle = this.bannerColor;
-        ctx.shadowBlur = 10;
-        ctx.fillText(this.bannerSubtext, CANVAS_WIDTH / 2, CANVAS_HEIGHT / 2 + 45);
-      }
-      ctx.restore();
-    }
-
     ctx.restore();
   }
 
-  renderHealthBar(ctx, x, y, width, height, fighter, isP1) {
+  #syncComboDisplay(side, fighter) {
+    const slot = this.comboDisplay[side];
+    const count = fighter.comboCount ?? 0;
+    if (count >= 2) {
+      if (count !== slot.count) slot.pop = 1;
+      slot.count = count;
+      slot.damage = fighter.comboDamage ?? 0;
+      slot.timer = 75;
+    }
+  }
+
+  #renderTopHUD(ctx, w, p1, p2, timer, roundsToWin, p1Wins, p2Wins) {
+    const centerX = w * 0.5;
+    const barY = 26;
+    const barH = 28;
+    const centerGap = 54;
+    const barW = Math.min(480, w * 0.37);
+    const slant = 16;
+
+    this.#renderHealthBar(ctx, {
+      side: 1,
+      innerX: centerX - centerGap,
+      y: barY,
+      w: barW,
+      h: barH,
+      slant,
+      fighter: p1,
+      accent: '#ff2a55',
+      fillStart: '#be123c',
+      fillEnd: '#fb7185',
+    });
+
+    this.#renderHealthBar(ctx, {
+      side: 2,
+      innerX: centerX + centerGap,
+      y: barY,
+      w: barW,
+      h: barH,
+      slant,
+      fighter: p2,
+      accent: '#38bdf8',
+      fillStart: '#1d4ed8',
+      fillEnd: '#22d3ee',
+    });
+
+    this.#renderTimer(ctx, centerX, barY + barH * 0.5 + 4, timer);
+    this.#renderRoundOrbs(ctx, centerX - centerGap - 18, barY + barH + 18, -1, roundsToWin, p1Wins, '#ff3b5c');
+    this.#renderRoundOrbs(ctx, centerX + centerGap + 18, barY + barH + 18, 1, roundsToWin, p2Wins, '#38bdf8');
+    this.#renderNameplate(ctx, 1, centerX - centerGap - barW, barY + barH + 8, p1, '#ff2a55');
+    this.#renderNameplate(ctx, 2, centerX + centerGap + barW, barY + barH + 8, p2, '#38bdf8');
+  }
+
+  #renderHealthBar(ctx, cfg) {
+    const { side, innerX, y, w, h, slant, fighter, accent, fillStart, fillEnd } = cfg;
+    const dir = side === 1 ? -1 : 1; // Bar extends outward from innerX
+    const maxHp = fighter.maxHealth || 1000;
+    const hpRatio = Math.max(0, Math.min(1, (fighter.health ?? maxHp) / maxHp));
+    const lagRatio = Math.max(hpRatio, Math.min(1, (fighter.displayedHealth ?? fighter.health ?? maxHp) / maxHp));
+
+    const drawSlanted = (ratio, fillStyle) => {
+      if (ratio <= 0) return;
+      const len = w * ratio;
+      ctx.beginPath();
+      ctx.moveTo(innerX, y);
+      ctx.lineTo(innerX + dir * len, y);
+      ctx.lineTo(innerX + dir * (len + slant), y + h);
+      ctx.lineTo(innerX + dir * slant, y + h);
+      ctx.closePath();
+      ctx.fillStyle = fillStyle;
+      ctx.fill();
+    };
+
+    // Dark recessed frame
+    drawSlanted(1, 'rgba(9, 13, 24, 0.88)');
+
+    // Golden damage lag trail
+    if (lagRatio > hpRatio) {
+      drawSlanted(lagRatio, '#facc15');
+    }
+
+    // Active health fill
+    const grad = ctx.createLinearGradient(innerX, y, innerX + dir * w, y);
+    grad.addColorStop(0, fillEnd);
+    grad.addColorStop(1, fillStart);
+    drawSlanted(hpRatio, hpRatio < 0.25 && Math.sin(this.time * 16) > 0 ? '#ef4444' : grad);
+
+    // Subtle specular top strip
     ctx.save();
+    ctx.globalAlpha = 0.24;
+    ctx.beginPath();
+    ctx.moveTo(innerX, y + 2);
+    ctx.lineTo(innerX + dir * (w * hpRatio), y + 2);
+    ctx.lineTo(innerX + dir * (w * hpRatio + 4), y + 8);
+    ctx.lineTo(innerX + dir * 4, y + 8);
+    ctx.closePath();
+    ctx.fillStyle = '#ffffff';
+    ctx.fill();
+    ctx.restore();
 
-    const maxHp = MATCH.START_HEALTH;
-    const currentHpRatio = Math.max(0, fighter.health / maxHp);
-    const displayedHpRatio = Math.max(0, fighter.displayedHealth / maxHp);
-
-    // Angled bracket frame
-    ctx.fillStyle = 'rgba(15, 23, 42, 0.9)';
-    ctx.strokeStyle = '#334155';
+    // Metallic border
+    ctx.strokeStyle = accent;
     ctx.lineWidth = 2;
     ctx.beginPath();
-    if (isP1) {
-      ctx.moveTo(x - 5, y);
-      ctx.lineTo(x + width, y);
-      ctx.lineTo(x + width - 14, y + height);
-      ctx.lineTo(x - 5, y + height);
-    } else {
-      ctx.moveTo(x, y);
-      ctx.lineTo(x + width + 5, y);
-      ctx.lineTo(x + width + 5, y + height);
-      ctx.lineTo(x + 14, y + height);
-    }
+    ctx.moveTo(innerX, y);
+    ctx.lineTo(innerX + dir * w, y);
+    ctx.lineTo(innerX + dir * (w + slant), y + h);
+    ctx.lineTo(innerX + dir * slant, y + h);
+    ctx.closePath();
+    ctx.stroke();
+  }
+
+  #renderTimer(ctx, cx, cy, timer) {
+    const val = Math.max(0, Math.min(99, Math.ceil(timer)));
+    const text = String(val).padStart(2, '0');
+    const urgent = val <= 15;
+
+    ctx.save();
+    ctx.fillStyle = 'rgba(9, 13, 24, 0.94)';
+    ctx.strokeStyle = urgent ? '#ef4444' : '#e2e8f0';
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.moveTo(cx - 34, cy - 24);
+    ctx.lineTo(cx + 34, cy - 24);
+    ctx.lineTo(cx + 42, cy);
+    ctx.lineTo(cx + 30, cy + 26);
+    ctx.lineTo(cx - 30, cy + 26);
+    ctx.lineTo(cx - 42, cy);
     ctx.closePath();
     ctx.fill();
     ctx.stroke();
 
-    // Damage Lag Bar (Yellow-Orange trailing bar)
-    ctx.save();
-    ctx.fillStyle = '#f59e0b';
-    const lagW = width * displayedHpRatio;
-    if (isP1) {
-      ctx.fillRect(x, y + 2, lagW, height - 4);
-    } else {
-      ctx.fillRect(x + width - lagW, y + 2, lagW, height - 4);
-    }
-    ctx.restore();
-
-    // Primary Health Bar
-    ctx.save();
-    const hpGrad = ctx.createLinearGradient(x, y, x + width, y);
-    if (isP1) {
-      hpGrad.addColorStop(0, '#ff2a55');
-      hpGrad.addColorStop(1, '#ff6b8b');
-    } else {
-      hpGrad.addColorStop(0, '#00d2ff');
-      hpGrad.addColorStop(1, '#38bdf8');
-    }
-    ctx.fillStyle = hpGrad;
-
-    const hpW = width * currentHpRatio;
-    if (isP1) {
-      ctx.fillRect(x, y + 2, hpW, height - 4);
-    } else {
-      ctx.fillRect(x + width - hpW, y + 2, hpW, height - 4);
-    }
-    ctx.restore();
-
-    ctx.restore();
-  }
-
-  renderTimer(ctx, centerX, centerY, time) {
-    ctx.save();
-    // Hexagonal Timer Shield
-    ctx.fillStyle = '#0f172a';
-    ctx.strokeStyle = '#38bdf8';
-    ctx.lineWidth = 2.5;
-    ctx.shadowColor = '#00d2ff';
-    ctx.shadowBlur = 10;
-
-    ctx.beginPath();
-    ctx.arc(centerX, centerY, 34, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
-
-    // Numeric time
-    ctx.font = 'bold 36px monospace';
+    ctx.font = '900 30px "Orbitron", "Rajdhani", "Arial Black", sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillStyle = time <= 10 ? '#ef4444' : '#ffffff';
-    ctx.shadowColor = time <= 10 ? '#ef4444' : '#38bdf8';
-    ctx.shadowBlur = 8;
-    ctx.fillText(Math.ceil(time).toString().padStart(2, '0'), centerX, centerY);
+    ctx.shadowColor = urgent ? '#ef4444' : '#38bdf8';
+    ctx.shadowBlur = urgent ? 14 : 8;
+    ctx.fillStyle = urgent ? '#fca5a5' : '#ffffff';
+    ctx.fillText(text, cx, cy + 2);
     ctx.restore();
   }
 
-  renderRoundMarkers(ctx, x, y, roundsWon, color, isP2 = false) {
+  #renderRoundOrbs(ctx, startX, y, dir, total, wins, glowColor) {
     ctx.save();
-    const spacing = 18;
-    for (let i = 0; i < 2; i++) {
-      const rx = isP2 ? x + i * spacing : x - i * spacing;
+    for (let i = 0; i < total; i++) {
+      const ox = startX + dir * i * 22;
+      const lit = i < wins;
       ctx.beginPath();
-      ctx.arc(rx, y, 6, 0, Math.PI * 2);
-      if (i < roundsWon) {
-        ctx.fillStyle = color;
-        ctx.shadowColor = color;
-        ctx.shadowBlur = 8;
-        ctx.fill();
-      } else {
-        ctx.fillStyle = 'rgba(255, 255, 255, 0.15)';
-        ctx.fill();
-        ctx.strokeStyle = '#475569';
-        ctx.lineWidth = 1.5;
-        ctx.stroke();
+      ctx.arc(ox, y, 7, 0, Math.PI * 2);
+      ctx.fillStyle = lit ? '#fde047' : 'rgba(15, 23, 42, 0.9)';
+      if (lit) {
+        ctx.shadowColor = glowColor;
+        ctx.shadowBlur = 12;
       }
+      ctx.fill();
+      ctx.shadowBlur = 0;
+      ctx.strokeStyle = lit ? '#ffffff' : 'rgba(148, 163, 184, 0.5)';
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
     }
     ctx.restore();
   }
 
-  renderFighterTag(ctx, x, y, name, title, color, isP1) {
+  #renderNameplate(ctx, side, outerX, y, fighter, accent) {
+    const name = (fighter.name || (side === 1 ? 'KAI' : 'VOLT')).toUpperCase();
+    const title = (fighter.title || (side === 1 ? 'CRIMSON CYBER-RONIN' : 'COBALT THUNDER-BRAWLER')).toUpperCase();
+
     ctx.save();
-    ctx.font = 'italic 900 20px -apple-system, BlinkMacSystemFont, sans-serif';
-    ctx.textAlign = isP1 ? 'left' : 'right';
+    ctx.textAlign = side === 1 ? 'left' : 'right';
+    ctx.textBaseline = 'top';
+    ctx.font = '900 18px "Orbitron", "Arial Black", sans-serif';
     ctx.fillStyle = '#ffffff';
-    ctx.shadowColor = color;
+    ctx.shadowColor = accent;
     ctx.shadowBlur = 8;
-    ctx.fillText(name, x, y);
+    ctx.fillText(name, outerX, y);
 
-    ctx.font = 'bold 11px sans-serif';
-    ctx.fillStyle = color;
-    ctx.shadowBlur = 4;
-    ctx.fillText(title, x, y + 52);
+    ctx.shadowBlur = 0;
+    ctx.font = '700 10px "Rajdhani", Arial, sans-serif';
+    ctx.fillStyle = '#94a3b8';
+    ctx.fillText(title, outerX, y + 20);
     ctx.restore();
   }
 
-  syncAndRenderCombo(ctx, playerKey, comboCount, comboTimer, fighterColor, isP1) {
-    const shownKey = `${playerKey}ComboShown`;
-    const popKey = `${playerKey}ComboPop`;
-    if (comboCount >= 2) {
-      if (this[shownKey] > 0 && comboCount > this[shownKey]) {
-        this[popKey] = 1.0;
-      }
-      this[shownKey] = comboCount;
-      this.renderComboAnnouncer(ctx, comboCount, comboTimer, fighterColor, isP1, this[popKey]);
-    } else {
-      this[shownKey] = comboCount;
-    }
-  }
+  #renderSuperGauge(ctx, w, h, side, fighter) {
+    const meter = Math.max(0, Math.min(100, fighter.superMeter ?? 0));
+    const isMax = meter >= 100;
+    const pulse = isMax ? 0.5 + 0.5 * Math.sin(this.time * 10) : 0;
 
-  renderComboAnnouncer(ctx, comboCount, comboTimer, fighterColor, isP1, popAmount = 0) {
-    const rankInfo = this.getComboRank(comboCount);
-    const alpha = comboTimer > 0 && comboTimer < 18 ? Math.max(0.15, comboTimer / 18) : 1.0;
-    const scalingPct = Math.round(getComboMultiplier(comboCount) * 100);
-
-    const anchorX = isP1 ? 60 : CANVAS_WIDTH - 60;
-    const anchorY = 104;
-    const w = 295;
-    const h = 58;
-    const scale = 1 + popAmount * 0.08;
+    const totalW = 318;
+    const barH = 18;
+    const segCount = 3;
+    const gap = 6;
+    const segW = (totalW - gap * (segCount - 1)) / segCount;
+    const baseY = h - 42;
+    const startX = side === 1 ? 46 : w - 46;
+    const dir = side === 1 ? 1 : -1;
+    const slant = 10;
+    const baseColor = side === 1 ? '#ff2a55' : '#22d3ee';
 
     ctx.save();
-    ctx.globalAlpha = alpha;
-    ctx.translate(anchorX, anchorY);
+    for (let i = 0; i < segCount; i++) {
+      const segMin = (i * 100) / segCount;
+      const segMax = ((i + 1) * 100) / segCount;
+      const segFill = Math.max(0, Math.min(1, (meter - segMin) / (segMax - segMin)));
+      const sx = startX + dir * i * (segW + gap);
+
+      const drawSeg = (ratio, fill) => {
+        const len = segW * ratio;
+        ctx.beginPath();
+        ctx.moveTo(sx, baseY);
+        ctx.lineTo(sx + dir * len, baseY);
+        ctx.lineTo(sx + dir * (len - slant), baseY + barH);
+        ctx.lineTo(sx - dir * slant, baseY + barH);
+        ctx.closePath();
+        ctx.fillStyle = fill;
+        ctx.fill();
+      };
+
+      drawSeg(1, 'rgba(9, 13, 24, 0.88)');
+      if (segFill > 0) {
+        if (isMax) {
+          ctx.shadowColor = '#fde047';
+          ctx.shadowBlur = 14 + pulse * 10;
+        }
+        drawSeg(segFill, isMax ? '#fde047' : segFill >= 1 ? '#f8fafc' : baseColor);
+        ctx.shadowBlur = 0;
+      }
+
+      ctx.strokeStyle = isMax ? '#fde047' : baseColor;
+      ctx.lineWidth = isMax ? 2.2 : 1.5;
+      ctx.beginPath();
+      ctx.moveTo(sx, baseY);
+      ctx.lineTo(sx + dir * segW, baseY);
+      ctx.lineTo(sx + dir * (segW - slant), baseY + barH);
+      ctx.lineTo(sx - dir * slant, baseY + barH);
+      ctx.closePath();
+      ctx.stroke();
+    }
+
+    // EX / MAX badge
+    const labelX = startX + dir * (totalW + 14);
+    ctx.font = '900 14px "Orbitron", "Arial Black", sans-serif';
+    ctx.textAlign = side === 1 ? 'left' : 'right';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = isMax ? '#fde047' : '#e2e8f0';
+    if (isMax) {
+      ctx.shadowColor = '#f59e0b';
+      ctx.shadowBlur = 14;
+      ctx.fillText('MAX', labelX, baseY + barH * 0.5);
+    } else {
+      const stocks = Math.floor(meter / (100 / 3));
+      ctx.fillText(`EX ${stocks}`, labelX, baseY + barH * 0.5);
+    }
+    ctx.restore();
+  }
+
+  #renderComboPlaque(ctx, w, side) {
+    const slot = this.comboDisplay[side];
+    if (slot.count < 2 || slot.timer <= 0) return;
+
+    const fade = Math.min(1, slot.timer / 20);
+    const scale = 1 + slot.pop * 0.16;
+    const x = side === 1 ? 54 : w - 54;
+    const y = 124;
+    const accent = side === 1 ? '#ff2a55' : '#38bdf8';
+    const label = this.getComboTitle(slot.count);
+
+    ctx.save();
+    ctx.globalAlpha = fade;
+    ctx.translate(x, y);
     ctx.scale(scale, scale);
 
-    // Angled neon plaque
-    ctx.fillStyle = 'rgba(9, 13, 28, 0.88)';
-    ctx.strokeStyle = rankInfo.color;
+    const plaqueW = 248;
+    const plaqueH = 54;
+    const px = side === 1 ? 0 : -plaqueW;
+
+    ctx.fillStyle = 'rgba(9, 13, 24, 0.88)';
+    ctx.strokeStyle = slot.count >= 5 ? '#fde047' : accent;
     ctx.lineWidth = 2;
-    ctx.shadowColor = rankInfo.accent;
-    ctx.shadowBlur = 14;
     ctx.beginPath();
-    if (isP1) {
-      ctx.moveTo(0, 0);
-      ctx.lineTo(w, 0);
-      ctx.lineTo(w - 14, h);
-      ctx.lineTo(0, h);
-    } else {
-      ctx.moveTo(-w, 0);
-      ctx.lineTo(0, 0);
-      ctx.lineTo(0, h);
-      ctx.lineTo(-w + 14, h);
-    }
+    ctx.moveTo(px + 10, 0);
+    ctx.lineTo(px + plaqueW, 0);
+    ctx.lineTo(px + plaqueW - 10, plaqueH);
+    ctx.lineTo(px, plaqueH);
     ctx.closePath();
     ctx.fill();
     ctx.stroke();
 
-    // Vertical fighter accent stripe
-    ctx.shadowBlur = 0;
-    ctx.fillStyle = fighterColor;
-    if (isP1) {
-      ctx.fillRect(0, 0, 6, h);
-    } else {
-      ctx.fillRect(-6, 0, 6, h);
-    }
+    ctx.textAlign = side === 1 ? 'left' : 'right';
+    const tx = side === 1 ? 16 : -16;
+    ctx.font = '900 18px "Orbitron", "Arial Black", sans-serif';
+    ctx.fillStyle = slot.count >= 5 ? '#fde047' : '#ffffff';
+    ctx.shadowColor = slot.count >= 5 ? '#f59e0b' : accent;
+    ctx.shadowBlur = 10;
+    ctx.fillText(label, tx, 24);
 
-    // Rank banner text (e.g., "3 HITS - BRUTAL", "5 HITS - OVERDRIVE")
-    ctx.textAlign = isP1 ? 'left' : 'right';
-    ctx.font = 'italic 900 22px -apple-system, BlinkMacSystemFont, sans-serif';
-    ctx.fillStyle = rankInfo.color;
-    ctx.shadowColor = rankInfo.accent;
-    ctx.shadowBlur = 12;
-    ctx.fillText(rankInfo.label, isP1 ? 16 : -16, 27);
-
-    // Scaling info subtext
     ctx.shadowBlur = 0;
-    ctx.font = 'bold 11px monospace';
+    ctx.font = '700 11px "Rajdhani", Arial, sans-serif';
     ctx.fillStyle = '#cbd5e1';
-    ctx.fillText(`COMBO SCALING ${scalingPct}%`, isP1 ? 16 : -16, 45);
-
-    // Remaining combo window progress bar
-    const timerRatio =
-      comboTimer > 0
-        ? Math.min(1, comboTimer / COMBO_SCALING.COMBO_WINDOW_FRAMES)
-        : 1;
-    const barMaxW = w - 28;
-    const barW = barMaxW * timerRatio;
-    ctx.fillStyle = rankInfo.color;
-    if (isP1) {
-      ctx.fillRect(14, h - 5, barW, 3);
-    } else {
-      ctx.fillRect(-14 - barW, h - 5, barW, 3);
-    }
-
+    ctx.fillText(`${slot.damage} DMG`, tx, 42);
     ctx.restore();
   }
 
-  renderSuperMeter(ctx, x, y, width, height, fighter, primaryColor, accentColor, isP1) {
+  #renderCenterRibbon(ctx, w, h, banner) {
+    const cy = h * 0.44;
+    const ribbonH = banner.subtext ? 104 : 82;
+    const entrance = Math.min(1, banner.progress * 5);
+    const scaleY = Math.min(1, entrance + 0.15);
+
     ctx.save();
-    const ratio = Math.min(1.0, fighter.superMeter / 100);
+    ctx.translate(0, cy);
+    ctx.scale(1, scaleY);
 
-    // Frame
-    ctx.fillStyle = 'rgba(15, 23, 42, 0.85)';
-    ctx.strokeStyle = '#334155';
-    ctx.lineWidth = 2;
-    ctx.fillRect(x, y, width, height);
-    ctx.strokeRect(x, y, width, height);
+    const grad = ctx.createLinearGradient(0, -ribbonH * 0.5, 0, ribbonH * 0.5);
+    grad.addColorStop(0, 'rgba(15, 23, 42, 0.08)');
+    grad.addColorStop(0.2, 'rgba(9, 13, 24, 0.92)');
+    grad.addColorStop(0.8, 'rgba(9, 13, 24, 0.92)');
+    grad.addColorStop(1, 'rgba(15, 23, 42, 0.08)');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, -ribbonH * 0.5, w, ribbonH);
 
-    // Fill
-    const fillW = Math.max(0, (width - 4) * ratio);
-    if (fillW > 0) {
-      const meterGrad = ctx.createLinearGradient(x, y, x + width, y);
-      meterGrad.addColorStop(0, primaryColor);
-      meterGrad.addColorStop(1, accentColor);
-      ctx.fillStyle = meterGrad;
+    // Top & bottom neon accent borders
+    const isKO = banner.text.includes('K.O.') || banner.text.includes('VICTORY');
+    const borderColor = isKO ? '#fde047' : '#38bdf8';
+    ctx.strokeStyle = borderColor;
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.moveTo(0, -ribbonH * 0.5 + 4);
+    ctx.lineTo(w, -ribbonH * 0.5 + 4);
+    ctx.moveTo(0, ribbonH * 0.5 - 4);
+    ctx.lineTo(w, ribbonH * 0.5 - 4);
+    ctx.stroke();
 
-      if (isP1) {
-        ctx.fillRect(x + 2, y + 2, fillW, height - 4);
-      } else {
-        ctx.fillRect(x + width - 2 - fillW, y + 2, fillW, height - 4);
-      }
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.font = '900 54px "Orbitron", "Arial Black", sans-serif';
+    ctx.shadowColor = isKO ? '#ef4444' : '#38bdf8';
+    ctx.shadowBlur = 22;
+    ctx.lineWidth = 5;
+    ctx.strokeStyle = '#020617';
+    const textY = banner.subtext ? -10 : 0;
+    ctx.strokeText(banner.text, w * 0.5, textY);
+    ctx.fillStyle = isKO ? '#fde047' : '#ffffff';
+    ctx.fillText(banner.text, w * 0.5, textY);
+
+    if (banner.subtext) {
+      ctx.shadowBlur = 8;
+      ctx.font = '700 18px "Rajdhani", Arial, sans-serif';
+      ctx.fillStyle = '#e2e8f0';
+      ctx.fillText(banner.subtext, w * 0.5, 28);
     }
-
-    // EX / MAX text
-    ctx.font = 'bold 12px sans-serif';
-    ctx.textAlign = isP1 ? 'left' : 'right';
-    ctx.fillStyle = ratio >= 1.0 ? '#ffe600' : '#94a3b8';
-    ctx.shadowColor = ratio >= 1.0 ? '#ffe600' : 'transparent';
-    ctx.shadowBlur = 8;
-    const label = ratio >= 1.0 ? '★ SUPER READY (MAX)' : `EX GAUGE ${Math.floor(fighter.superMeter)}%`;
-    ctx.fillText(label, isP1 ? x : x + width, y - 6);
 
     ctx.restore();
   }
