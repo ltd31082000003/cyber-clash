@@ -1,6 +1,6 @@
 // Input Controller: Keyboard Input Handling & Intelligent CPU Opponent
 import { STATES } from './fighter.js';
-import { PHYSICS } from './config.js';
+import { PHYSICS, GROUND_Y } from './config.js';
 
 export class InputController {
   constructor() {
@@ -11,7 +11,7 @@ export class InputController {
     window.addEventListener('keydown', (e) => {
       this.keys.add(e.code);
       // Check if user is actively controlling P2
-      if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'KeyJ', 'KeyK', 'KeyL'].includes(e.code)) {
+      if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'KeyJ', 'KeyK', 'KeyL', 'KeyU'].includes(e.code)) {
         this.cpuEnabled = false;
         this.lastP2InputTime = Date.now();
       }
@@ -28,9 +28,9 @@ export class InputController {
 
   // Handle Player 1 (Kai)
   updateP1(fighter, opponent) {
-    if (fighter.state === STATES.ATTACK || fighter.state === STATES.HITSTUN || fighter.state === STATES.KO) return;
+    if (fighter.hitstopFrames > 0 || fighter.state === STATES.ATTACK || fighter.state === STATES.HITSTUN || fighter.state === STATES.KO) return;
 
-    // Attacks
+    // Attacks take priority
     if (this.isDown('KeyH')) {
       fighter.startMove('super');
       return;
@@ -48,22 +48,21 @@ export class InputController {
       return;
     }
 
-    // Blocking (Holding S or holding away from opponent)
-    const holdingBack = (fighter.facing === 1 && this.isDown('KeyA')) || (fighter.facing === -1 && this.isDown('KeyD'));
-    if (this.isDown('KeyS') || holdingBack) {
+    // Blocking: Dedicated Guard key (KeyS)
+    if (this.isDown('KeyS')) {
       fighter.state = STATES.BLOCK;
       fighter.vx = 0;
       return;
     }
 
     // Jump
-    if (this.isDown('KeyW') && fighter.y >= 580) {
+    if (this.isDown('KeyW') && fighter.y >= GROUND_Y) {
       fighter.state = STATES.JUMP;
       fighter.vy = PHYSICS.JUMP_IMPULSE;
       return;
     }
 
-    // Movement
+    // Fluid Movement (Move freely left/right without locking into block)
     if (this.isDown('KeyA')) {
       fighter.state = STATES.WALK;
       fighter.vx = -PHYSICS.WALK_SPEED;
@@ -79,7 +78,7 @@ export class InputController {
 
   // Handle Player 2 (Volt) - Human or CPU
   updateP2(fighter, opponent, rng) {
-    if (fighter.state === STATES.ATTACK || fighter.state === STATES.HITSTUN || fighter.state === STATES.KO) return;
+    if (fighter.hitstopFrames > 0 || fighter.state === STATES.ATTACK || fighter.state === STATES.HITSTUN || fighter.state === STATES.KO) return;
 
     if (!this.cpuEnabled) {
       // Human Player 2 (Arrow keys + J/K/L/U)
@@ -100,19 +99,21 @@ export class InputController {
         return;
       }
 
-      const holdingBack = (fighter.facing === 1 && this.isDown('ArrowLeft')) || (fighter.facing === -1 && this.isDown('ArrowRight'));
-      if (this.isDown('ArrowDown') || holdingBack) {
+      // Guard: Down arrow
+      if (this.isDown('ArrowDown')) {
         fighter.state = STATES.BLOCK;
         fighter.vx = 0;
         return;
       }
 
-      if (this.isDown('ArrowUp') && fighter.y >= 580) {
+      // Jump
+      if (this.isDown('ArrowUp') && fighter.y >= GROUND_Y) {
         fighter.state = STATES.JUMP;
         fighter.vy = PHYSICS.JUMP_IMPULSE;
         return;
       }
 
+      // Movement
       if (this.isDown('ArrowLeft')) {
         fighter.state = STATES.WALK;
         fighter.vx = -PHYSICS.WALK_SPEED;
@@ -160,7 +161,7 @@ export class InputController {
       } else if (roll < 0.70) {
         cpu.startMove('special');
       } else if (roll < 0.85) {
-        // Step back
+        // Step back for spacing
         cpu.state = STATES.WALK;
         cpu.vx = cpu.facing === 1 ? -PHYSICS.WALK_SPEED : PHYSICS.WALK_SPEED;
       } else {
@@ -172,7 +173,7 @@ export class InputController {
     // 4. Mid Range Approach / Jump
     if (dist >= 110 && dist < 280) {
       const roll = rng.next();
-      if (roll < 0.12 && cpu.y >= 580) {
+      if (roll < 0.12 && cpu.y >= GROUND_Y) {
         // Jump attack approach
         cpu.state = STATES.JUMP;
         cpu.vy = PHYSICS.JUMP_IMPULSE;

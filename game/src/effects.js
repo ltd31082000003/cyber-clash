@@ -71,6 +71,20 @@ export class EffectsManager {
     });
   }
 
+  // Spawn expanding shockwave ring for heavy and super impacts
+  spawnImpactRing(x, y, color = '#ffe600', maxRadius = 70) {
+    this.particles.push({
+      x,
+      y,
+      radius: 10,
+      maxRadius,
+      life: 1.0,
+      decay: 0.085,
+      color,
+      type: 'impactRing',
+    });
+  }
+
   // Spawn shield impact rings when blocking
   spawnBlockSparks(x, y) {
     for (let i = 0; i < 10; i++) {
@@ -135,7 +149,7 @@ export class EffectsManager {
         p.x += p.vx * dt;
         p.y += p.vy * dt;
         p.vy += 0.3 * dt; // gravity
-      } else if (p.type === 'shieldRing') {
+      } else if (p.type === 'shieldRing' || p.type === 'impactRing') {
         p.radius += (p.maxRadius - p.radius) * 0.2 * dt;
       }
       if (p.life <= 0) this.particles.splice(i, 1);
@@ -217,11 +231,11 @@ export class EffectsManager {
         ctx.beginPath();
         ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
         ctx.fill();
-      } else if (p.type === 'shieldRing') {
+      } else if (p.type === 'shieldRing' || p.type === 'impactRing') {
         ctx.strokeStyle = p.color;
-        ctx.lineWidth = 3;
+        ctx.lineWidth = p.type === 'impactRing' ? 4 * p.life : 3;
         ctx.shadowColor = p.color;
-        ctx.shadowBlur = 12;
+        ctx.shadowBlur = p.type === 'impactRing' ? 18 : 12;
         ctx.beginPath();
         ctx.arc(p.x, p.y, p.radius, 0, Math.PI * 2);
         ctx.stroke();
@@ -234,12 +248,15 @@ export class EffectsManager {
       ctx.save();
       ctx.globalAlpha = ft.life;
       ctx.font = `italic 900 ${ft.size}px -apple-system, BlinkMacSystemFont, sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.strokeStyle = 'rgba(5, 7, 18, 0.92)';
+      ctx.lineWidth = 4;
+      ctx.strokeText(ft.text, ft.x, ft.y);
       ctx.fillStyle = ft.color;
       ctx.shadowColor = '#000000';
       ctx.shadowBlur = 6;
       ctx.shadowOffsetX = 2;
       ctx.shadowOffsetY = 2;
-      ctx.textAlign = 'center';
       ctx.fillText(ft.text, ft.x, ft.y);
       ctx.restore();
     }

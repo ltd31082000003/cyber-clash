@@ -1,6 +1,7 @@
 // Fighter Class: Physics, State Machine, Hurtboxes & Distinct Vector Rendering
 import { CANVAS_WIDTH, GROUND_Y, PHYSICS, MATCH, FIGHTER_IDS, FIGHTER_PROFILES } from './config.js';
 import { KAI_MOVES, VOLT_MOVES } from './moves.js';
+import { audio } from './audio.js';
 
 export const STATES = {
   IDLE: 'idle',
@@ -38,6 +39,8 @@ export class Fighter {
 
     this.currentMove = null;
     this.hitstopFrames = 0;
+    this.hitstunDuration = 0;
+    this.blockstunDuration = 14;
     this.hasHitOpponent = false;
 
     // Hurtbox dimensions
@@ -60,6 +63,8 @@ export class Fighter {
     this.displayedHealth = MATCH.START_HEALTH;
     this.currentMove = null;
     this.hitstopFrames = 0;
+    this.hitstunDuration = 0;
+    this.blockstunDuration = 14;
     this.hasHitOpponent = false;
     this.flashWhiteFrames = 0;
   }
@@ -109,16 +114,18 @@ export class Fighter {
     this.state = STATES.ATTACK;
     this.stateFrame = 0;
     this.hasHitOpponent = false;
+    audio.playWhoosh(move.whooshPitch);
     return true;
   }
 
-  takeDamage(amount, knockback, hitstunDuration, isBlocked = false) {
+  takeDamage(amount, knockback, hitstunDuration, isBlocked = false, blockstunDuration = 14) {
     const damage = isBlocked ? Math.floor(amount * 0.15) : amount;
     this.health = Math.max(0, this.health - damage);
 
     if (isBlocked) {
       this.state = STATES.BLOCK;
       this.stateFrame = 0;
+      this.blockstunDuration = blockstunDuration;
       this.vx = (this.facing === 1 ? -1 : 1) * 3.5;
       return { blocked: true, damage };
     }
@@ -132,10 +139,12 @@ export class Fighter {
     if (this.health <= 0) {
       this.state = STATES.KO;
       this.stateFrame = 0;
+      this.hitstunDuration = 0;
       this.vy = -12;
     } else {
       this.state = STATES.HITSTUN;
-      this.stateFrame = hitstunDuration;
+      this.stateFrame = 0;
+      this.hitstunDuration = hitstunDuration;
     }
 
     return { blocked: false, damage };
@@ -148,11 +157,11 @@ export class Fighter {
       if (Math.abs(this.displayedHealth - this.health) < 1) this.displayedHealth = this.health;
     }
 
-    if (this.flashWhiteFrames > 0) this.flashWhiteFrames -= dt;
+    if (this.flashWhiteFrames > 0) this.flashWhiteFrames = Math.max(0, this.flashWhiteFrames - dt);
 
     // Hitstop freeze handling
     if (this.hitstopFrames > 0) {
-      this.hitstopFrames -= dt;
+      this.hitstopFrames = Math.max(0, this.hitstopFrames - dt);
       return;
     }
 
@@ -200,12 +209,12 @@ export class Fighter {
         this.currentMove = null;
       }
     } else if (this.state === STATES.HITSTUN) {
-      if (this.stateFrame <= 0) {
+      if (this.stateFrame >= this.hitstunDuration) {
         this.state = STATES.IDLE;
         this.stateFrame = 0;
       }
     } else if (this.state === STATES.BLOCK) {
-      if (this.stateFrame > 14) {
+      if (this.stateFrame >= this.blockstunDuration) {
         this.state = STATES.IDLE;
         this.stateFrame = 0;
       }
@@ -226,13 +235,23 @@ export class Fighter {
       ctx.filter = 'brightness(3) contrast(2)';
     }
 
-    // Shadow on ground
+    // Shadow grounded on arena floor
     ctx.save();
+    const groundOffset = GROUND_Y - this.y;
+    const shadowScale = Math.max(0.55, 1 - groundOffset / 240);
     ctx.fillStyle = 'rgba(0, 0, 0, 0.45)';
     ctx.beginPath();
-    ctx.ellipse(0, 0, this.width * 0.6, 12, 0, 0, Math.PI * 2);
+    ctx.ellipse(0, groundOffset, this.width * 0.6 * shadowScale, 12 * shadowScale, 0, 0, Math.PI * 2);
     ctx.fill();
     ctx.restore();
+
+    // Hit recoil / KO knockdown posture
+    if (this.state === STATES.KO) {
+      ctx.translate(-8, -14);
+      ctx.rotate(-Math.PI * 0.42);
+    } else if (this.state === STATES.HITSTUN) {
+      ctx.rotate(-0.14);
+    }
 
     if (this.id === FIGHTER_IDS.KAI) {
       this.renderKai(ctx);

@@ -92,13 +92,13 @@ export class CyberpunkStage {
         }
       }
 
-      // Neon Japanese Cyber Kanji Billboards
+      // Neon Japanese Cyber Kanji Billboards (Shifted off dead-center so sprites stand out crisply)
       if (i === 1) {
         this.renderNeonBillboard(ctx, bx + 15, by + 30, '決戦', '#ff2a55', '#ffe600');
-      } else if (i === 4) {
+      } else if (i === 3) {
         this.renderNeonBillboard(ctx, bx + 20, by + 45, '雷神', '#00d2ff', '#38bdf8');
       } else if (i === 7) {
-        this.renderNeonBillboard(ctx, bx + 15, by + 25, 'サイバー', '#a855f7', '#ec4899');
+        this.renderNeonBillboard(ctx, bx + 15, by + 25, '電脳', '#a855f7', '#ec4899');
       }
     }
     ctx.restore();

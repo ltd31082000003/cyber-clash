@@ -10,9 +10,26 @@ export const PHYSICS = {
   JUMP_IMPULSE: -18.5,
   FRICTION: 0.82,
   HITSTOP_LIGHT: 4,
-  HITSTOP_HEAVY: 9,
+  HITSTOP_HEAVY: 8,
   HITSTOP_SUPER: 16,
 };
+
+export const COMBO_SCALING = {
+  // Subtle per-hit damage multipliers (index = comboHit - 1)
+  MULTIPLIERS: [1.0, 0.94, 0.88, 0.82, 0.76, 0.70],
+  MIN_MULTIPLIER: 0.65,
+  SUPER_MIN_MULTIPLIER: 0.75,
+  COMBO_WINDOW_FRAMES: 75,
+};
+
+/** Compute subtle combo damage multiplier for a 1-based hit index. */
+export function getComboMultiplier(comboCount, isSuper = false) {
+  const index = Math.max(0, comboCount - 1);
+  const multipliers = COMBO_SCALING.MULTIPLIERS;
+  const raw = index < multipliers.length ? multipliers[index] : COMBO_SCALING.MIN_MULTIPLIER;
+  const floor = isSuper ? COMBO_SCALING.SUPER_MIN_MULTIPLIER : COMBO_SCALING.MIN_MULTIPLIER;
+  return Math.max(floor, raw);
+}
 
 export const MATCH = {
   ROUND_TIME: 99,

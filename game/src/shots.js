@@ -35,7 +35,8 @@ export function stageScreenshot(sceneName, world) {
       f2.currentMove = f2.moves.heavy;
       f2.stateFrame = 8;
 
-      // Clash sparks at center point
+      // Clash sparks & shockwave at center point
+      effects.spawnImpactRing(640, GROUND_Y - 100, '#ffe600', 85);
       effects.spawnHitSparks(640, GROUND_Y - 100, '#ffe600', 45);
       effects.spawnHitSparks(640, GROUND_Y - 100, '#ff2a55', 25);
       effects.spawnHitSparks(640, GROUND_Y - 100, '#00d2ff', 25);
@@ -45,7 +46,7 @@ export function stageScreenshot(sceneName, world) {
 
     case 'combo':
     case '2-combo':
-      // Scene 2: Kai executing a 4-hit combo, Volt in hitstun recoil
+      // Scene 2: Kai executing a 5-hit combo, Volt in hitstun recoil
       world.roundTimer = 84;
       world.roundNum = 1;
       ui.bannerAlpha = 0;
@@ -64,20 +65,22 @@ export function stageScreenshot(sceneName, world) {
       f2.state = STATES.HITSTUN;
       f2.stateFrame = 12;
       f2.flashWhiteFrames = 3;
-      f2.health = 680;
-      f2.displayedHealth = 760;
+      f2.health = 638;
+      f2.displayedHealth = 740;
       f2.superMeter = 40;
 
-      combat.p1Combo = 4;
+      combat.p1Combo = 5;
+      combat.p1ComboTimer = 75;
+      combat.comboTimer = 75;
+      effects.spawnImpactRing(680, GROUND_Y - 80, '#ff2a55', 65);
       effects.spawnHitSparks(680, GROUND_Y - 80, '#ff2a55', 30);
       effects.spawnSlashTrail(600, GROUND_Y - 70, 80, -Math.PI * 0.4, Math.PI * 0.4, '#ff2a55');
-      effects.spawnText(690, GROUND_Y - 130, 'COMBO x4 OVERDRIVE!', '#ffe600', 26);
-      effects.spawnText(710, GROUND_Y - 80, '-55 HP', '#ef4444', 18);
+      effects.spawnText(705, GROUND_Y - 115, '-42 HP', '#ffe600', 22);
       break;
 
     case 'super':
     case '3-super':
-      // Scene 3: Volt Unleashing Super Plasma Overdrive!
+      // Scene 3: Volt Unleashing Super Plasma Overdrive (3-hit combo)!
       world.roundTimer = 72;
       world.roundNum = 2;
       f1.roundsWon = 1;
@@ -90,7 +93,7 @@ export function stageScreenshot(sceneName, world) {
       f1.state = STATES.HITSTUN;
       f1.stateFrame = 25;
       f1.health = 540;
-      f1.displayedHealth = 610;
+      f1.displayedHealth = 630;
       f1.flashWhiteFrames = 3;
 
       f2.x = 640;
@@ -101,7 +104,12 @@ export function stageScreenshot(sceneName, world) {
       f2.stateFrame = 14;
       f2.superMeter = 100;
 
+      combat.p2Combo = 3;
+      combat.p2ComboTimer = 75;
+      combat.comboTimer = 75;
+
       // Massive lightning storm
+      effects.spawnImpactRing(420, GROUND_Y - 70, '#00d2ff', 105);
       effects.spawnLightning(640, GROUND_Y - 60, 420, GROUND_Y - 80, '#00d2ff', 8);
       effects.spawnLightning(640, GROUND_Y - 70, 380, GROUND_Y - 50, '#38bdf8', 7);
       effects.spawnLightning(640, GROUND_Y - 80, 500, GROUND_Y - 120, '#ffffff', 6);
